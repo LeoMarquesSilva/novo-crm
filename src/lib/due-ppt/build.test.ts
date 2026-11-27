@@ -350,6 +350,11 @@ describe("acentos", () => {
     expect(acentuar("EXECUCAO DE TITULO EXTRAJUDICIAL")).toBe("EXECUÇÃO DE TÍTULO EXTRAJUDICIAL");
     expect(acentuar("Cumprimento de sentenca")).toBe("Cumprimento de sentença");
     expect(acentuar("Execução de titulo")).toBe("Execução de titulo");
+    // DUE DIPACK (19/11/2026): parte e comarca vindas sem acento.
+    expect(acentuar("SERVICO NACIONAL DE APRENDIZAGEM INDUSTRIAL SENAI")).toBe(
+      "SERVIÇO NACIONAL DE APRENDIZAGEM INDUSTRIAL SENAI",
+    );
+    expect(acentuar("Taubate")).toBe("Taubaté");
   });
 });
 
@@ -406,9 +411,14 @@ describe.skipIf(!existsSync(MODELO))("pessoas físicas e Tributário só com dí
     expect(findShape(capaXml, "CIRCULO_CLIENTE")).not.toBeNull();
     expect(findShape(capaXml, "IMG_LOGO_CLIENTE")).toBeNull();
 
-    const trib = textoDoSlide(pkg, slides[marcadores.indexOf("SLIDE_TRIB_PAINEL")]!);
-    expect(trib).toContain("DÉBITOS POR DEVEDOR");
-    expect(trib).toContain("Fulano de Tal Neto");
+    // Sem execução fiscal: slide da dívida ativa, com a PGFN por devedor na composição.
+    expect(marcadores).not.toContain("SLIDE_TRIB_PAINEL");
+    const trib = textoDoSlide(pkg, slides[marcadores.indexOf("SLIDE_TRIB_DIVIDA")]!);
+    expect(trib).toContain("(por natureza e devedor)");
+    expect(trib).toContain("Natureza / devedor");
+    expect(trib).toContain("(maior devedor)");
+    expect(trib).toContain("do valor inscrito está em nome de Fulano de Tal Neto (R$ 200,00)");
+    expect(trib).toContain("Beltrano de Tal");
     expect(trib).not.toContain("Previdenciário");
     for (const p of slides) expect(textoDoSlide(pkg, p)).not.toContain("{{");
   });
@@ -460,5 +470,134 @@ describe("área que concluiu sem processos ativos (16/11/2026)", () => {
     ]);
     // Área sem planilha e sem a marcação continua sendo pendência.
     expect(r.avisos).toContain("Tributário: sem planilha anexada — a área fica fora da apresentação.");
+  });
+});
+
+describe("resumo do processo suspenso (11/2026)", () => {
+  it("o resumo diz que o processo está suspenso", () => {
+    const draft = draftSchema.parse({ capa: { razaoSocial: "X" }, areas: { civel: { incluir: true } } });
+    const r = composeDeck({
+      draft,
+      areas: [
+        {
+          id: "civel",
+          processos: [proc(1, { situacao: "Suspenso", fase: "Execução", ultimoMovimento: "" }), proc(2, { ultimoMovimento: "" })],
+          extras: { pge: null, pgfn: null },
+        },
+      ],
+      hoje: new Date("2026-11-27T12:00:00Z"),
+    });
+    const textos = Object.values(r.resumos[0]!.textos).map((t) => (t as { texto: string }).texto);
+    expect(textos.find((t) => t.includes("1000001"))).toBeUndefined();
+    expect(textos.some((t) => t.endsWith("Processo em fase de execução, atualmente suspenso."))).toBe(true);
+    expect(textos.some((t) => t.endsWith("Processo em fase de conhecimento."))).toBe(true);
+  });
+});
+
+describe("diligência de pessoa física (11/2026)", () => {
+  it("slide de processo não mostra 'Sócio no polo passivo'", () => {
+    const areas: AreaDados[] = [
+      { id: "civel", processos: [proc(1, { socioPoloPassivo: "NAO" })], extras: { pge: null, pgfn: null } },
+    ];
+    const blocos = (capa: { razaoSocial: string; cnpj: string }) => {
+      const draft = draftSchema.parse({ capa, areas: { civel: { incluir: true } } });
+      const { spec } = composeDeck({ draft, areas, hoje: new Date("2026-11-27T12:00:00Z") });
+      return spec.slides.filter((s) => s.source === "SLIDE_DETALHE").map((s) => s.tokens?.DET_BLOCO_1 ?? "").join("\n");
+    };
+    expect(blocos({ razaoSocial: "FULANO DE TAL SOBRINHO", cnpj: "123.456.789-09" })).not.toContain("Sócio no polo passivo");
+    expect(blocos({ razaoSocial: "EMPRESA TESTE LTDA", cnpj: "11.222.333/0001-81" })).toContain("Sócio no polo passivo");
+  });
+});
+
+describe.skipIf(!existsSync(MODELO))("Tributário só com dívida ativa (27/11/2026)", () => {
+  const modelo = new Uint8Array(readFileSync(MODELO));
+  const draft = draftSchema.parse({
+    capa: { razaoSocial: "FULANO DE TAL SOBRINHO", cnpj: "123.456.789-09" },
+    areas: { tributario: { incluir: true } },
+  });
+  const extras = {
+    pge: 100000,
+    pgfn: null,
+    pgeItens: [
+      { rotulo: "IPVA", valor: 99800 },
+      { rotulo: "TAXA JUDICIARIA", valor: 200 },
+    ],
+  };
+
+  it("monta o slide da composição em vez do painel cheio de zeros", () => {
+    const { spec, resumos } = composeDeck({
+      draft,
+      areas: [{ id: "tributario", processos: [], extras }],
+      hoje: new Date("2026-11-27T12:00:00Z"),
+    });
+    const s = spec.slides.find((x) => x.source === "SLIDE_TRIB_DIVIDA")!;
+    expect(s).toBeDefined();
+    expect(s.fallback?.source).toBe("SLIDE_TRIB_PAINEL");
+    expect(s.tokens).toMatchObject({
+      TRIB_ADMINISTRATIVO: "R$ 100.000,00",
+      TRIB_DIV_PGE: "R$ 100.000,00",
+      TRIB_DIV_PGFN: "Nenhum débito",
+      TRIB_DIV_COL: "Natureza",
+      TRIB_DIV_POR: "(por natureza)",
+      TRIB_DIV_MAIOR: "(maior natureza)",
+      TRIB_DIV_CONC_PCT: "99,8%",
+      TRIB_DIV_CONC_TXT: "do valor inscrito é de IPVA (R$ 99.800,00)",
+    });
+    expect(s.tables?.TBL_TRIB_DIVIDA).toEqual([
+      { rotulo: "IPVA", orgao: "PGE · estadual", valor: "R$ 99.800,00", pct: "99,8%" },
+      { rotulo: "Taxa Judiciária", orgao: "PGE · estadual", valor: "R$ 200,00", pct: "0,2%" },
+    ]);
+    const leitura = resumos[0]!.textos.leitura!.texto;
+    expect(leitura).toContain("concentrada em IPVA (99,8%), e nenhum débito na PGFN");
+    expect(resumos[0]!.textos.pontos!.texto).toContain("IPVA responde por R$ 99.800,00 (99,8%) da dívida ativa.");
+
+    const out = buildDeck(modelo, spec);
+    expect(out.warnings).toEqual([]);
+    const pkg = new PptxPackage(out.bytes);
+    const slides = pkg.slidePaths();
+    const marcadores = slides.map((p) => slideMarker(pkg.xml(p)));
+    expect(marcadores).not.toContain("SLIDE_TRIB_PAINEL");
+    const trib = textoDoSlide(pkg, slides[marcadores.indexOf("SLIDE_TRIB_DIVIDA")]!);
+    expect(trib).toContain("COMPOSIÇÃO DA DÍVIDA ATIVA");
+    expect(trib).toContain("Taxa Judiciária");
+    expect(trib).not.toContain("{{");
+  });
+
+  it("com execução fiscal continua o painel de sempre", () => {
+    const { spec } = composeDeck({
+      draft,
+      areas: [{ id: "tributario", processos: [proc(1, { classe: "EXECUÇÃO FISCAL", poloAtivo: "FAZENDA DO ESTADO DE SÃO PAULO" })], extras }],
+      hoje: new Date("2026-11-27T12:00:00Z"),
+    });
+    const fontes = spec.slides.map((x) => x.source);
+    expect(fontes).toContain("SLIDE_TRIB_PAINEL");
+    expect(fontes).not.toContain("SLIDE_TRIB_DIVIDA");
+  });
+
+  it("mais de 5 linhas: as menores viram 'Demais'", () => {
+    const muitos = {
+      pge: 0,
+      pgfn: null,
+      pgeItens: [600, 500, 400, 300, 200, 100].map((valor, i) => ({ rotulo: `TAXA ${i + 1}`, valor })),
+    };
+    muitos.pge = muitos.pgeItens.reduce((acc, l) => acc + l.valor, 0);
+    const { spec } = composeDeck({ draft, areas: [{ id: "tributario", processos: [], extras: muitos }], hoje: new Date("2026-11-27T12:00:00Z") });
+    const linhas = spec.slides.find((x) => x.source === "SLIDE_TRIB_DIVIDA")!.tables!.TBL_TRIB_DIVIDA!;
+    expect(linhas).toHaveLength(5);
+    expect(linhas[4]).toEqual({ rotulo: "Demais (2)", orgao: "PGE · estadual", valor: "R$ 300,00", pct: "14,3%" });
+  });
+
+  it("modelo ativo sem o slide novo: cai no painel tributário", () => {
+    const { spec } = composeDeck({ draft, areas: [{ id: "tributario", processos: [], extras }], hoje: new Date("2026-11-27T12:00:00Z") });
+    const antigo = {
+      ...spec,
+      slides: spec.slides.map((s) => (s.source === "SLIDE_TRIB_DIVIDA" ? { ...s, source: "SLIDE_QUE_NAO_EXISTE" } : s)),
+    };
+    const out = buildDeck(modelo, antigo);
+    expect(out.warnings).toEqual([]);
+    const pkg = new PptxPackage(out.bytes);
+    const marcadores = pkg.slidePaths().map((p) => slideMarker(pkg.xml(p)));
+    expect(marcadores).toContain("SLIDE_TRIB_PAINEL");
+    expect(marcadores).not.toContain("SLIDE_TRIB_DIVIDA");
   });
 });

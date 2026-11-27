@@ -87,6 +87,7 @@ export function dadosPorArea(docs: DueDocumentoLista[], lidas: Map<string, Plani
       }
       if (n.extras.pge != null) area.extras.pge = (area.extras.pge ?? 0) + n.extras.pge;
       if (n.extras.pgfnDevedores?.length) (area.extras.pgfnDevedores ??= []).push(...n.extras.pgfnDevedores);
+      if (n.extras.pgeItens?.length) (area.extras.pgeItens ??= []).push(...n.extras.pgeItens);
       if (n.extras.pgfn) {
         const acc = area.extras.pgfn ?? { tributario: 0, previdenciario: 0, multa: 0 };
         acc.tributario += n.extras.pgfn.tributario;

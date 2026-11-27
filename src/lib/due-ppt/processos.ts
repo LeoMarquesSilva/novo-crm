@@ -45,6 +45,8 @@ export type Processo = {
 export type ExtrasTributario = {
   /** Dívida ativa estadual (aba PGE). */
   pge: number | null;
+  /** Linhas da aba PGE (natureza × valor, ex.: IPVA, taxa judiciária), sem a linha TOTAL. */
+  pgeItens?: Array<{ rotulo: string; valor: number }>;
   /** Dívida ativa federal (aba PGFN), por natureza. */
   pgfn: { tributario: number; previdenciario: number; multa: number } | null;
   /**
@@ -264,7 +266,9 @@ export function normalizarPlanilha(sheets: SheetData[]): PlanilhaNormalizada {
   for (const sheet of sheets) {
     const nome = normalizarTexto(sheet.name);
     if (/\bpge\b|estadual/.test(nome)) {
-      extras.pge = (extras.pge ?? 0) + lerDividaAtiva(sheet).total;
+      const lido = lerDividaAtiva(sheet);
+      extras.pge = (extras.pge ?? 0) + lido.total;
+      if (lido.linhas.length) (extras.pgeItens ??= []).push(...lido.linhas);
       continue;
     }
     if (/\bpgfn\b|federal/.test(nome)) {

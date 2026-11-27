@@ -443,12 +443,63 @@ export type AnaliseTributario = {
   pgfnDevedores: Array<{ nome: string; valor: number }>;
   pge: number;
   administrativo: number;
+  /**
+   * Composição da dívida ativa, do maior para o menor: linhas da PGE (IPVA, taxa judiciária…) e da PGFN
+   * (devedores ou naturezas). Alimenta o slide de "só dívida ativa" (sem execuções fiscais).
+   */
+  composicao: Array<{ rotulo: string; orgao: "PGE" | "PGFN"; tipo: "natureza" | "devedor"; valor: number }>;
   /** judicial + administrativo (é o que entra na conclusão). */
   passivoTotal: number;
   maior: Processo | null;
   pontos: string;
   leitura: string;
 };
+
+/** Sigla fica como está ("IPVA"); o resto vai em minúsculas no meio da frase ("taxa judiciária"). */
+export function rotuloNoTexto(rotulo: string): string {
+  return /^[A-ZÀ-Ü0-9 ./-]+$/.test(rotulo) && rotulo.replace(/[^A-ZÀ-Ü]/g, "").length <= 6 ? rotulo : rotulo.toLocaleLowerCase("pt-BR");
+}
+
+/** Linha da composição no meio da frase: nome de devedor fica como está; natureza passa por {@link rotuloNoTexto}. */
+export function composicaoNoTexto(c: { rotulo: string; tipo: "natureza" | "devedor" }): string {
+  return c.tipo === "devedor" ? c.rotulo : rotuloNoTexto(c.rotulo);
+}
+
+/** Linha da aba PGE que é natureza do débito (IPVA, ICMS, taxa…), e não o nome de um devedor. */
+const NATUREZA_DIVIDA = /\b(ipva|icms|itcmd|itcd|iptu|iss|irpj|csll|pis|cofins|ipi|taxas?|multas?|custas|tribut|impostos?|contribuic|honorario|divida|natureza|outros|demais|previd|fgts)/;
+
+/** Natureza da aba PGE: sigla fica ("IPVA"); texto todo em maiúsculas vira "Taxa Judiciária". */
+function rotuloNatureza(rotulo: string): string {
+  const t = rotulo.trim();
+  const sigla = /^[A-Z0-9 ./-]+$/.test(t) && t.replace(/[^A-Z]/g, "").length <= 6;
+  return acentuar(!sigla && t === t.toUpperCase() ? tituloNome(t) : t);
+}
+
+function composicaoDividaAtiva(
+  extras: ExtrasTributario,
+  pge: number,
+  pgfn: { tributario: number; previdenciario: number; multa: number },
+  pgfnDevedores: Array<{ nome: string; valor: number }>,
+): AnaliseTributario["composicao"] {
+  const out: AnaliseTributario["composicao"] = [];
+  const itensPge = (extras.pgeItens ?? []).filter((l) => l.valor > 0);
+  if (itensPge.length) for (const l of itensPge) {
+      out.push(
+        NATUREZA_DIVIDA.test(normalizarTexto(l.rotulo))
+          ? { rotulo: rotuloNatureza(l.rotulo), orgao: "PGE", tipo: "natureza", valor: l.valor }
+          : { rotulo: tituloNome(l.rotulo), orgao: "PGE", tipo: "devedor", valor: l.valor },
+      );
+    }
+  else if (pge > 0) out.push({ rotulo: "Dívida ativa estadual", orgao: "PGE", tipo: "natureza", valor: pge });
+  if (pgfnDevedores.length) {
+    for (const d of pgfnDevedores) if (d.valor > 0) out.push({ rotulo: tituloNome(d.nome), orgao: "PGFN", tipo: "devedor", valor: d.valor });
+  } else {
+    if (pgfn.tributario > 0) out.push({ rotulo: "Tributário", orgao: "PGFN", tipo: "natureza", valor: pgfn.tributario });
+    if (pgfn.previdenciario > 0) out.push({ rotulo: "Previdenciário", orgao: "PGFN", tipo: "natureza", valor: pgfn.previdenciario });
+    if (pgfn.multa > 0) out.push({ rotulo: "Multa trabalhista", orgao: "PGFN", tipo: "natureza", valor: pgfn.multa });
+  }
+  return out.sort((a, b) => b.valor - a.valor);
+}
 
 function origemTributaria(p: Processo): string {
   const a = normalizarTexto(p.poloAtivo);
@@ -482,6 +533,9 @@ export function analisarTributario(processos: Processo[], extras: ExtrasTributar
   const pge = extras.pge ?? 0;
   const administrativo = pgfnTotal + pge;
   const maior = [...considerados].sort((a, b) => b.valorCausa - a.valorCausa)[0] ?? null;
+  const composicao = composicaoDividaAtiva(extras, pge, pgfn, pgfnDevedores);
+  const principal = composicao.length > 1 && administrativo > 0 ? composicao[0]! : null;
+  const fatiaPrincipal = principal ? principal.valor / administrativo : 0;
 
   const pontos: string[] = [];
   const top = origens[0];
@@ -499,6 +553,9 @@ export function analisarTributario(processos: Processo[], extras: ExtrasTributar
         ? "Todos os processos judiciais estão em tramitação."
         : `${suspensos} processo(s) suspenso(s); ${considerados.length - suspensos} em tramitação.`,
   );
+  if (considerados.length === 0 && principal) {
+    pontos.push(`${principal.rotulo} responde por ${brl(principal.valor)} (${pct(fatiaPrincipal)}) da dívida ativa.`);
+  }
   pontos.push(
     pgfnTotal > 0
       ? `Débitos inscritos em dívida ativa federal (PGFN): ${brlCompacto(pgfnTotal)}.`
@@ -513,11 +570,13 @@ export function analisarTributario(processos: Processo[], extras: ExtrasTributar
       : `Foram identificados ${considerados.length} processos judiciais de natureza tributária (execuções fiscais)${suspensos === 0 ? ", todos em tramitação" : ""}, com potencial passivo de ${brlCompacto(passivoJudicial)}.`,
   );
   const adm: string[] = [];
-  if (pge > 0) adm.push(`${brlCompacto(pge)} em dívida ativa estadual`);
-  if (pgfnTotal > 0) adm.push(`${brlCompacto(pgfnTotal)} em dívida ativa federal`);
+  // Dívida concentrada numa natureza: a leitura diz qual (ex.: "concentrada em IPVA (99,8%)").
+  const concentrada = principal && fatiaPrincipal >= 0.5 ? `, concentrada em ${composicaoNoTexto(principal)} (${pct(fatiaPrincipal)})` : "";
+  if (pge > 0) adm.push(`${brlCompacto(pge)} em dívida ativa estadual${principal?.orgao === "PGE" ? concentrada : ""}`);
+  if (pgfnTotal > 0) adm.push(`${brlCompacto(pgfnTotal)} em dívida ativa federal${principal?.orgao === "PGFN" ? concentrada : ""}`);
   if (adm.length || extras.pge != null || extras.pgfn != null) {
     partes.push(
-      `Na esfera administrativa, há ${adm.length ? listaPt(adm) : "nenhum débito inscrito"}${pgfnTotal === 0 ? " e nenhum débito na PGFN" : ""}, o que demanda avaliação estratégica quanto a riscos, contingências e oportunidades de regularização.`,
+      `Na esfera administrativa, há ${adm.length ? listaPt(adm) : "nenhum débito inscrito"}${pgfnTotal === 0 ? `${concentrada && principal?.orgao === "PGE" ? "," : ""} e nenhum débito na PGFN` : ""}, o que demanda avaliação estratégica quanto a riscos, contingências e oportunidades de regularização.`,
     );
   }
 
@@ -531,6 +590,7 @@ export function analisarTributario(processos: Processo[], extras: ExtrasTributar
     pgfnDevedores,
     pge,
     administrativo,
+    composicao,
     passivoTotal: passivoJudicial + administrativo,
     maior,
     pontos: pontos.join("\n"),

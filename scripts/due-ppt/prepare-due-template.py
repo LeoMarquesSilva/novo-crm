@@ -801,6 +801,136 @@ def main(src_path, out_path):
         style_cell(tc, fill=None, color="1A1A1A", size=900, bold=False)
     move_slide(prs, lista, 15)  # logo depois do slide de detalhe
 
+    # ── Tributário "só dívida ativa" (sem execuções fiscais), criado a partir do painel tributário.
+    # O painel ficava cheio de zeros quando a área só manda a aba PGE/PGFN (27/11/2026):
+    # aqui ficam os três cartões da dívida ativa, a composição (por natureza ou por devedor da PGFN) e a
+    # concentração. Cabeçalho da 1ª coluna e subtítulos são tokens: o gerador troca "natureza" por "devedor".
+    div = duplicate_slide(prs, s21)
+    remover = {
+        # cartão "Situação" (tramitação/suspensos), menos o número e a legenda reaproveitados abaixo
+        "Retângulo: Cantos Arredondados 14", "Elipse 23", "Gráfico 125", "CaixaDeTexto 30",
+        "CaixaDeTexto 47", "Conector reto 49", "CaixaDeTexto 65",
+        # quadro "Órgão de origem" (judicial)
+        "Retângulo: Cantos Arredondados 88", "Elipse 90", "Gráfico 121", "CaixaDeTexto 104", "TBL_TRIB_ORIGEM",
+        # tabela PGFN × PGE (os cartões já mostram)
+        "TBL_TRIB_ADM",
+    }
+    for shp in list(div.shapes):
+        if shp.name in remover:
+            shp._element.getparent().remove(shp._element)
+
+    def dplace(name, x=None, y=None, w=None, h=None, text=None, runs=None):
+        shp = find(div, name)
+        if x is not None:
+            shp.left = Emu(Inches(x))
+        if y is not None:
+            shp.top = Emu(Inches(y))
+        if w is not None:
+            shp.width = Emu(Inches(w))
+        if h is not None:
+            shp.height = Emu(Inches(h))
+        if text is not None:
+            set_text(shp, text)
+        if runs is not None:
+            set_runs(shp, runs)
+        return shp
+
+    def font(shp, size_pt=None, align=None, wrap=None):
+        txBody = shp.text_frame._txBody
+        if wrap is not None:
+            txBody.find(qn("a:bodyPr")).set("wrap", "square" if wrap else "none")
+        for p in txBody.findall(qn("a:p")):
+            if align:
+                pPr = p.find(qn("a:pPr"))
+                if pPr is None:
+                    pPr = etree.Element(qn("a:pPr"))
+                    p.insert(0, pPr)
+                pPr.set("algn", align)
+            if size_pt:
+                for r in p.findall(qn("a:r")) + p.findall(qn("a:endParaRPr")):
+                    rPr = r if r.tag == qn("a:endParaRPr") else r.find(qn("a:rPr"))
+                    if rPr is None:
+                        rPr = etree.Element(qn("a:rPr"))
+                        r.insert(0, rPr)
+                    rPr.set("sz", str(int(size_pt * 100)))
+
+    rename(div, "CaixaDeTexto 6", "SLIDE_TRIB_DIVIDA")
+    # Cartão 1 — dívida ativa total (era o da esfera administrativa)
+    dplace("Retângulo: Cantos Arredondados 16", 0.17, 1.18, 4.20, 1.22)
+    dplace("Elipse 25", 0.26, 1.29)
+    dplace("Gráfico 124", 0.31, 1.34)
+    dplace("CaixaDeTexto 32", 0.98, 1.39, 3.30, text="DÍVIDA ATIVA TOTAL")
+    dplace("CaixaDeTexto 69", 0.99, 1.71, 3.30)
+    dplace("CaixaDeTexto 71", 1.00, 2.05, 3.30, text="Débitos inscritos (PGE + PGFN)")
+    # Cartão 2 — estadual (era o de processos judiciais)
+    dplace("Retângulo: Cantos Arredondados 10", 4.57, 1.18, 4.20, 1.22)
+    dplace("Elipse 19", 4.66, 1.29)
+    dplace("Gráfico 183", 4.81, 1.35)
+    dplace("CaixaDeTexto 26", 5.38, 1.31, 3.30, text="DÍVIDA ATIVA ESTADUAL")
+    dplace("CaixaDeTexto 31", 5.38, 1.48, 3.30, text="(PGE)")
+    font(dplace("CaixaDeTexto 33", 5.39, 1.71, 3.30, text="{{TRIB_DIV_PGE}}"), wrap=False)
+    dplace("CaixaDeTexto 42", 5.40, 2.06, 3.30, text="Inscrita pelo Estado")
+    # Cartão 3 — federal (era o de potencial passivo judicial)
+    dplace("Retângulo: Cantos Arredondados 12", 8.97, 1.18, 4.19, 1.22)
+    dplace("Elipse 21", 9.06, 1.29)
+    dplace("Gráfico 193", 9.17, 1.40)
+    dplace("CaixaDeTexto 28", 9.73, 1.31, 3.30, text="DÍVIDA ATIVA FEDERAL")
+    dplace("CaixaDeTexto 46", 9.74, 1.49, 3.30, text="(PGFN)")
+    dplace("CaixaDeTexto 50", 9.75, 1.69, 3.30, text="{{TRIB_DIV_PGFN}}")
+    dplace("CaixaDeTexto 57", 9.76, 2.03, 3.30, text="Inscrita pela União")
+    # Quadro largo — composição da dívida ativa (era a natureza PGFN)
+    dplace("Retângulo: Cantos Arredondados 76", 0.17, 2.53, 8.60, 2.63)
+    dplace("Elipse 78", 0.26, 2.61)
+    dplace("Gráfico 119", 0.28, 2.63)
+    dplace("CaixaDeTexto 80", 0.75, 2.62, 6.50, 0.50, runs=["COMPOSIÇÃO DA DÍVIDA ATIVA ", "{{TRIB_DIV_POR}}"])
+    t_div = dplace("TBL_TRIB_NATUREZA", 0.50, 3.17)
+    t_div.name = "TBL_TRIB_DIVIDA"
+    tbl = t_div.table._tbl
+    grid = tbl.tblGrid
+    gridcols = grid.findall(qn("a:gridCol"))
+    while len(gridcols) < 4:
+        gc = copy.deepcopy(gridcols[-1])
+        grid.append(gc)
+        gridcols.append(gc)
+    for gc, w in zip(gridcols, (3.40, 1.75, 1.75, 1.04)):
+        gc.set("w", str(Emu(Inches(w))))
+    for tr in tbl.tr_lst:
+        tcs = tr.tc_lst
+        while len(tcs) < 4:
+            tc = copy.deepcopy(tcs[-1])
+            tcs[-1].addnext(tc)
+            tcs = tr.tc_lst
+    new_a16_ids(tbl)
+    for i, text in enumerate(["{{TRIB_DIV_COL}}", "Órgão", "Valor", "% do total"]):
+        set_text_body(tbl.tr_lst[0].tc_lst[i].txBody, text)
+    for i, text in enumerate(["{{row.rotulo}}", "{{row.orgao}}", "{{row.valor}}", "{{row.pct}}"]):
+        set_text_body(tbl.tr_lst[1].tc_lst[i].txBody, text)
+    for i, text in enumerate(["TOTAL", "", "{{TRIB_ADMINISTRATIVO}}", "100%"]):
+        set_text_body(tbl.tr_lst[2].tc_lst[i].txBody, text)
+    t_div.width = Emu(Inches(7.94))
+    # Texto no meio da célula (com poucas linhas o gerador aumenta a altura delas).
+    for tr in tbl.tr_lst:
+        for tc in tr.tc_lst:
+            tc.get_or_add_tcPr().set("anchor", "ctr")
+    # Quadro da direita — concentração (era o da esfera administrativa)
+    dplace("Retângulo: Cantos Arredondados 86", 8.97, 2.53, 4.19, 2.63)
+    dplace("Elipse 89", 9.06, 2.61)
+    dplace("Gráfico 130", 9.07, 2.62)
+    dplace("CaixaDeTexto 93", 9.53, 2.62, 3.40, 0.50, runs=["CONCENTRAÇÃO ", "{{TRIB_DIV_MAIOR}}"])
+    font(dplace("CaixaDeTexto 61", 9.17, 3.25, 3.80, 0.85, text="{{TRIB_DIV_CONC_PCT}}"), size_pt=40, align="ctr", wrap=True)
+    font(dplace("CaixaDeTexto 45", 9.22, 4.15, 3.70, 0.80, text="{{TRIB_DIV_CONC_TXT}}"), size_pt=13, align="ctr", wrap=True)
+    # Os dois textos vinham do cartão "Situação", desenhado antes do quadro: vão para a frente.
+    for name in ("CaixaDeTexto 61", "CaixaDeTexto 45"):
+        el = find(div, name)._element
+        tree = el.getparent()
+        tree.remove(el)
+        ext = tree.find(qn("p:extLst"))
+        if ext is not None:
+            ext.addprevious(el)
+        else:
+            tree.append(el)
+    move_slide(prs, div, 23)  # logo depois do painel tributário
+
     # marcadores de slide (depois dos tokens: alguns títulos foram usados acima)
     for idx, (name, mark) in marks.items():
         rename(S[idx], name, mark)

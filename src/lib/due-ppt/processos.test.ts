@@ -44,6 +44,7 @@ describe("normalização", () => {
     ]);
     expect(n.processos).toHaveLength(1);
     expect(n.extras.pge).toBe(140323428.94);
+    expect(n.extras.pgeItens).toEqual([{ rotulo: "Empresa", valor: 140323428.94 }]);
   });
 
   it("aba PGFN por devedor (sem natureza) guarda os devedores; por natureza, não", () => {

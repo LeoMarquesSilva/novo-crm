@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCanonicalContract } from "./build-canonical";
+import { previewFromCanonical } from "./legacy-preview";
 import { SCOPE_IDS } from "./clause-catalog";
 import { getObjectTemplate } from "./object-catalog";
 import {
@@ -567,5 +568,15 @@ describe("numeração e placeholders", () => {
     expect(text).not.toMatch(/\[[A-Z0-9_]+\]/);
     expect(text).not.toMatch(/\{\{/);
     expect(result.pendencias.find((p) => p.code === "placeholders")?.ok).toBe(true);
+  });
+});
+
+describe("data da folha de assinaturas", () => {
+  it("vai só a data, sem espaço sobrando (saía \"Campinas/SP,  16 de…\")", () => {
+    const result = buildCanonicalContract({
+      snapshot: snapshot({ Trabalhista: [entry(SCOPE_IDS.auditoria)] }),
+      generatedAt: new Date("2026-11-16T15:00:00Z"),
+    });
+    expect(previewFromCanonical(result.data).dataAssinatura).toBe("16 de novembro de 2026");
   });
 });

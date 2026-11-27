@@ -2,6 +2,14 @@
 
 Formato: data (ISO) | onda | resumo | validações.
 
+## 2026-11-27 — DUE: slide do Tributário só com dívida ativa; acabamento dos slides de processo; data do contrato
+
+- Tributário sem execução fiscal e com dívida ativa: slide novo `SLIDE_TRIB_DIVIDA` (cartões total/PGE/PGFN, tabela "Composição da dívida ativa" com natureza ou devedor, órgão, valor e %, quadro "Concentração"), no lugar do painel com zeros (DUE de pessoa física só com dívida ativa estadual). `processos.ts` guarda as linhas da aba PGE (`pgeItens`); `analisarTributario` devolve `composicao` e cita a natureza que concentra a dívida nos pontos e na leitura. `SlideSpec.fallback`: com modelo ativo sem o slide novo, sai o painel de sempre. Modelo regenerado por `scripts/due-ppt/prepare-due-template.py`; precisa subir `templates/due/MODELO-DUE-CRM.pptx` como modelo ativo.
+- Slides de processo: resumo de processo suspenso termina em "…, atualmente suspenso."; pessoa física não mostra "Sócio no polo passivo"; acentos em partes, comarca e fase ("serviço", "Taubaté").
+- Contrato: data por extenso sem espaço duplo ("São Paulo, 16 de novembro de 2026").
+
+Validações: `npx vitest run src/lib/due-ppt src/components/crm/due-apresentacao` (84), `npx tsc --noEmit`, eslint; deck de uma DUE real gerado e conferido em imagem.
+
 ## 2026-11-16 — Notificações: novo sino, central, som e push
 
 - Centro único no navegador (`CrmNotificationsProvider` no AppShell): uma busca, um realtime, polling de reserva, título da aba com contador. Aviso novo: toast no canto + som (Web Audio, 4 opções, volume) com a aba visível; notificação do sistema em segundo plano; uma aba só toca.

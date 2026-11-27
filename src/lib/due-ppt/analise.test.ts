@@ -5,6 +5,8 @@ import {
   analisarRecCred,
   analisarTrabalhista,
   analisarTributario,
+  composicaoNoTexto,
+  rotuloNoTexto,
   ufDoProcesso,
 } from "./analise";
 import { metodologiaEsferas } from "./areas";
@@ -233,6 +235,31 @@ describe("Tributário", () => {
     expect(a.passivoTotal).toBe(3015);
     expect(a.pontos).toContain("Nenhum débito inscrito em dívida ativa federal (PGFN).");
     expect(ufDoProcesso("3000018-93.2025.8.19.0064")).toBe("RJ");
+  });
+
+  it("composição da dívida ativa: natureza da PGE, devedor da PGE/PGFN, maior primeiro", () => {
+    const a = analisarTributario([], {
+      pge: 1000,
+      pgfn: { tributario: 300, previdenciario: 0, multa: 0 },
+      pgeItens: [
+        { rotulo: "IPVA", valor: 700 },
+        { rotulo: "EMPRESA X LTDA", valor: 300 },
+      ],
+      pgfnDevedores: [{ nome: "FULANO DE TAL", valor: 300 }],
+    });
+    expect(a.composicao).toEqual([
+      { rotulo: "IPVA", orgao: "PGE", tipo: "natureza", valor: 700 },
+      { rotulo: "Empresa X Ltda", orgao: "PGE", tipo: "devedor", valor: 300 },
+      { rotulo: "Fulano de Tal", orgao: "PGFN", tipo: "devedor", valor: 300 },
+    ]);
+    expect(a.pontos).toContain("IPVA responde por R$ 700,00 (53,8%) da dívida ativa.");
+    expect(a.leitura).toContain("em dívida ativa estadual, concentrada em IPVA (53,8%)");
+  });
+
+  it("rótulo no meio da frase: sigla fica, resto em minúsculas; devedor fica como está", () => {
+    expect(rotuloNoTexto("IPVA")).toBe("IPVA");
+    expect(rotuloNoTexto("Taxa Judiciária")).toBe("taxa judiciária");
+    expect(composicaoNoTexto({ rotulo: "Fulano de Tal", tipo: "devedor" })).toBe("Fulano de Tal");
   });
 });
 

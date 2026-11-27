@@ -88,7 +88,8 @@ export function previewFromCanonical(data: CanonicalContractData): ContratoDocum
     investimento: data.investment.totalExtenso,
     // A página de assinaturas já escreve "Campinas/SP, …."; aqui vai só a data
     // (o rótulo do motor é "Campinas, 22 de outubro de 2026." e saía duplicado).
-    dataAssinatura: data.generation.localDateLabel.replace(/^[^,]+,s*/, "").replace(/.$/, ""),
+    // `\s*` (antes `s*`, sem a barra): o espaço depois da vírgula ficava e saía "Campinas/SP,  16 de…".
+    dataAssinatura: data.generation.localDateLabel.replace(/^[^,]+,\s*/, "").replace(/\.$/, ""),
     contratantesAssinatura,
     limiteProcessos: "",
     limiteHoras: "",

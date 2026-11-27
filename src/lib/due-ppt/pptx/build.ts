@@ -68,6 +68,11 @@ export type SlideSpec = {
   tables?: Record<string, TableRows>;
   charts?: Record<string, ChartData>;
   ops?: SlideOp[];
+  /**
+   * Slide a usar quando o modelo não tem `source` (modelo ativo mais antigo que o slide). Ex.: o
+   * Tributário "só dívida ativa" cai no painel tributário de sempre.
+   */
+  fallback?: SlideSpec;
 };
 
 export type DeckSpec = {
@@ -315,10 +320,15 @@ export function buildDeck(template: ArrayBuffer | Uint8Array, spec: DeckSpec): B
   // 1ª passada: decide o arquivo de cada slide (clona antes de qualquer edição).
   const used = new Set<string>();
   const plan: Array<{ path: string; spec: SlideSpec }> = [];
-  for (const s of spec.slides) {
-    const src = byMarker.get(s.source);
+  for (const pedido of spec.slides) {
+    let s = pedido;
+    let src = byMarker.get(s.source);
+    if (!src && s.fallback) {
+      s = s.fallback;
+      src = byMarker.get(s.source);
+    }
     if (!src) {
-      warn(`O modelo não tem o slide ${s.source}.`);
+      warn(`O modelo não tem o slide ${pedido.source}.`);
       continue;
     }
     const path = used.has(src) ? pkg.cloneSlide(src) : src;

@@ -10,9 +10,11 @@ import {
   FAIXAS_TEMPO,
   FAIXAS_VALOR,
   isArquivado,
+  isSuspenso,
   limitarGrupos,
   movidoPor,
   primeiraParte,
+  composicaoNoTexto,
   tribunalDoNumero,
   valorEnvolvido,
   type AnaliseCivel,
@@ -270,8 +272,11 @@ export function resumoProcesso(area: DueAreaId, p: Processo): string {
       : `${classe} ${p.classe ? movidoPor(p.classe) : "movido"} por ${a} contra ${b}${inst ? `, ${inst}` : ""}.`,
   ];
   if (p.poloCliente === "TERCEIRO") frases.push("O cliente figura como terceiro interessado, fora dos polos da ação.");
-  if (p.fase) frases.push(`Processo em fase de ${minusc(p.fase)}${p.ultimoMovimento ? `; o último ato registrado é ${minusc(p.ultimoMovimento)}` : ""}.`);
-  else if (p.ultimoMovimento) frases.push(`O último ato registrado é ${minusc(p.ultimoMovimento)}.`);
+  // Processo suspenso diz isso no resumo (antes só o selo de status mostrava; 11/2026).
+  const suspenso = isSuspenso(p) ? ", atualmente suspenso" : "";
+  if (p.fase) frases.push(`Processo em fase de ${minusc(p.fase)}${suspenso}${p.ultimoMovimento ? `; o último ato registrado é ${minusc(p.ultimoMovimento)}` : ""}.`);
+  else if (p.ultimoMovimento) frases.push(`${suspenso ? "Processo atualmente suspenso. " : ""}O último ato registrado é ${minusc(p.ultimoMovimento)}.`);
+  else if (suspenso) frases.push("Processo atualmente suspenso.");
   if (area === "rec_cred") {
     const acordo = p.valorAcordo > 0 || !!p.dataAcordo;
     if (acordo) frases.push("Há registro de acordo.");
@@ -281,12 +286,14 @@ export function resumoProcesso(area: DueAreaId, p: Processo): string {
   return frases.join(" ");
 }
 
-function detalheTokens(area: DueAreaId, p: Processo, resumo: string): Record<string, string> {
+/** `pessoaFisica`: diligência de pessoa física não mostra "Sócio no polo passivo" (11/2026). */
+function detalheTokens(area: DueAreaId, p: Processo, resumo: string, pessoaFisica = false): Record<string, string> {
   const base = {
     DET_AREA: DUE_AREAS[area].titulo,
     DET_PROCESSO: p.numero,
-    DET_PARTE_A: primeiraParte(p.poloAtivo) ? partesResumidas(p.poloAtivo) : "—",
-    DET_PARTE_B: primeiraParte(p.poloPassivo) ? partesResumidas(p.poloPassivo) : "—",
+    // Nomes das partes também ganham acento ("SERVICO NACIONAL…" → "SERVIÇO NACIONAL…", DUE DIPACK 19/11/2026).
+    DET_PARTE_A: primeiraParte(p.poloAtivo) ? acentuar(partesResumidas(p.poloAtivo)) : "—",
+    DET_PARTE_B: primeiraParte(p.poloPassivo) ? acentuar(partesResumidas(p.poloPassivo)) : "—",
     DET_STATUS: statusProcesso(p),
     DET_VARA: varaComarca(p),
     DET_TRIBUNAL: tribunalInstancia(p),
@@ -367,7 +374,7 @@ function detalheTokens(area: DueAreaId, p: Processo, resumo: string): Record<str
     DET_BLOCO_1: [
       `**Classe:** ${p.classe ? minusc(p.classe) : "não informada"}`,
       p.poloCliente ? `**Polo do cliente:** ${minusc(p.poloCliente)}` : "",
-      p.socioPoloPassivo ? `**Sócio no polo passivo:** ${p.socioPoloPassivo === "SIM" ? "sim" : "não"}` : "",
+      p.socioPoloPassivo && !pessoaFisica ? `**Sócio no polo passivo:** ${p.socioPoloPassivo === "SIM" ? "sim" : "não"}` : "",
     ]
       .filter(Boolean)
       .join("\n"),
@@ -378,9 +385,9 @@ function detalheTokens(area: DueAreaId, p: Processo, resumo: string): Record<str
     DET_L_INFO_1: "ÚLTIMO MOVIMENTO",
     DET_INFO_1: p.ultimoMovimento || "—",
     DET_L_INFO_2: "COMARCA",
-    DET_INFO_2: p.comarca ? tituloNome(p.comarca) : "—",
+    DET_INFO_2: p.comarca ? tituloNome(acentuar(p.comarca)) : "—",
     DET_L_INFO_3: "FASE",
-    DET_INFO_3: p.fase ? tituloNome(p.fase) : "—",
+    DET_INFO_3: p.fase ? tituloNome(acentuar(p.fase)) : "—",
   };
 }
 
@@ -525,7 +532,72 @@ function painelTrabalhista(a: AnaliseTrabalhista, ad: AreaDraft, resumo: ResumoA
   };
 }
 
+/** Linhas da tabela de composição no slide "só dívida ativa" (o resto vira "Demais"). */
+const MAX_LINHAS_DIVIDA = 5;
+
+/**
+ * Tributário sem execuções fiscais e com dívida ativa: slide próprio com a composição da dívida
+ * (natureza, órgão, valor, %) e a concentração, em vez do painel cheio de zeros (
+ * 27/11/2026). Com o modelo antigo (sem SLIDE_TRIB_DIVIDA), cai no painel.
+ */
+function slideDividaAtiva(a: AnaliseTributario, ad: AreaDraft, resumo: ResumoArea, painel: SlideSpec): SlideSpec {
+  const pgfnTotal = a.pgfn.tributario + a.pgfn.previdenciario + a.pgfn.multa;
+  const total = a.administrativo;
+  const ORGAO = { PGE: "PGE · estadual", PGFN: "PGFN · federal" } as const;
+  const linhas = a.composicao.map((c) => ({ rotulo: c.rotulo, orgao: ORGAO[c.orgao] as string, valor: c.valor }));
+  if (a.composicao.length > MAX_LINHAS_DIVIDA) {
+    const juntas = a.composicao.slice(MAX_LINHAS_DIVIDA - 1);
+    const orgaos = new Set(juntas.map((r) => r.orgao));
+    linhas.splice(MAX_LINHAS_DIVIDA - 1, linhas.length, {
+      rotulo: `Demais (${juntas.length})`,
+      orgao: orgaos.size === 1 ? ORGAO[juntas[0]!.orgao] : "PGE + PGFN",
+      valor: juntas.reduce((acc, r) => acc + r.valor, 0),
+    });
+  }
+  const principal = a.composicao[0] ?? null;
+  const fatia = principal && total > 0 ? principal.valor / total : 0;
+  // PGFN por devedor (planilha sem a natureza): a tabela e a concentração falam em devedor.
+  const temDevedor = a.composicao.some((c) => c.tipo === "devedor");
+  const temNatureza = a.composicao.some((c) => c.tipo === "natureza");
+  const valorPrincipal = a.composicao.length > 1 && principal ? ` (${brl(principal.valor)})` : "";
+  return {
+    source: "SLIDE_TRIB_DIVIDA",
+    tokens: {
+      TRIB_ADMINISTRATIVO: brl(total),
+      TRIB_DIV_PGE: a.pge > 0 ? brl(a.pge) : "Nenhum débito",
+      TRIB_DIV_PGFN: pgfnTotal > 0 ? brl(pgfnTotal) : "Nenhum débito",
+      TRIB_DIV_COL: temDevedor ? (temNatureza ? "Natureza / devedor" : "Devedor") : "Natureza",
+      TRIB_DIV_POR: temDevedor ? (temNatureza ? "(por natureza e devedor)" : "(por devedor)") : "(por natureza)",
+      TRIB_DIV_MAIOR: principal?.tipo === "devedor" ? "(maior devedor)" : "(maior natureza)",
+      TRIB_DIV_CONC_PCT: principal ? pct(fatia) : "—",
+      TRIB_DIV_CONC_TXT: !principal
+        ? ""
+        : principal.tipo === "devedor"
+          ? `do valor inscrito está em nome de ${principal.rotulo}${valorPrincipal}`
+          : `do valor inscrito é de ${composicaoNoTexto(principal)}${valorPrincipal}`,
+      TRIB_PONTOS: textoFinal(ad, resumo, "pontos"),
+      TRIB_LEITURA: textoFinal(ad, resumo, "leitura"),
+    },
+    tables: {
+      TBL_TRIB_DIVIDA: linhas.map((l) => ({
+        rotulo: l.rotulo,
+        orgao: l.orgao,
+        valor: brl(l.valor),
+        pct: total > 0 ? pct(l.valor / total) : "—",
+      })),
+    },
+    // Poucas linhas: linhas mais altas, para a tabela ocupar o quadro.
+    ops: linhas.length <= 3 ? [{ kind: "rowHeight", table: "TBL_TRIB_DIVIDA", hIn: 0.42 }] : [],
+    fallback: painel,
+  };
+}
+
 function painelTributario(a: AnaliseTributario, ad: AreaDraft, resumo: ResumoArea): SlideSpec {
+  const painel = painelTributarioCompleto(a, ad, resumo);
+  return a.processos === 0 && a.administrativo > 0 && a.composicao.length > 0 ? slideDividaAtiva(a, ad, resumo, painel) : painel;
+}
+
+function painelTributarioCompleto(a: AnaliseTributario, ad: AreaDraft, resumo: ResumoArea): SlideSpec {
   const pgfnTotal = a.pgfn.tributario + a.pgfn.previdenciario + a.pgfn.multa;
   // Planilha da PGFN só com o valor de cada devedor: a tabela mostra os devedores, não a natureza.
   const porDevedor = a.pgfnDevedores.length > 0;
@@ -1076,7 +1148,7 @@ export function composeDeck(input: ComposeInput): ComposeResult {
     const cons = considerados(dados.processos);
     if (r.variante === "detalhe") {
       for (const p of porValor(cons, r.id).slice(0, MAX_DETALHES)) {
-        const tokens = detalheTokens(r.id, p, textoFinal(ad, r, `resumo:${p.numero}`));
+        const tokens = detalheTokens(r.id, p, textoFinal(ad, r, `resumo:${p.numero}`), pf);
         slides.push({ source: "SLIDE_DETALHE", tokens, ops: opsDetalhe(tokens) });
       }
     } else if (r.variante === "lista") {

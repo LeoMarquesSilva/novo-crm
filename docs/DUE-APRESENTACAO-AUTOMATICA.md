@@ -35,7 +35,7 @@ Modelo: `DUE_REESTRUTURACAO_OPENAI_MODEL`; sem ela, o de extração do `scope-im
 | Cível | painel, um slide por processo, tabela | até 5 processos ativos → um slide por processo; acima → painel |
 | Trabalhista | painel com gráficos, um slide por processo, tabela | até 5 processos ativos → **tabela** (como a área monta); acima → painel |
 | Recuperação de Crédito | painel com gráficos, um slide por processo, tabela | até 5 processos ativos → um slide por processo; acima → painel |
-| Tributário | painel | sempre painel |
+| Tributário | painel; slide da dívida ativa | sem execução fiscal e com dívida ativa → **slide da dívida ativa** (`SLIDE_TRIB_DIVIDA`); senão → painel |
 | Reestruturação | slides da RJ + um slide por pedido de falência | só entram os slides com dado |
 
 A tabela (`SLIDE_LISTA`) mostra 10 processos por slide, até 4 slides (os de maior valor; o aviso diz quantos ficaram de fora), no estilo da tabela que a área trabalhista monta (Prisma, 05/11/2026): cabeçalho azul-marinho, corpo sem fundo, bordas finas, texto centralizado; com poucas linhas, as linhas crescem até ocupar o cartão e, até 5, a letra fica 15% maior. Colunas: número, parte A, parte B, coluna extra, valor e informação. No Trabalhista: reclamante, reclamadas, origem do valor, valor envolvido e últimos andamentos; nas outras áreas a coluna extra sai. Mais de duas partes viram "A, B e outros". Um slide por processo vai até 15 processos.
@@ -74,6 +74,8 @@ Conferidas contra os PPTs entregues (Cível do Sul Fluminense e Trabalhista/Rec.
 - Órgão de origem pelo polo ativo: Estado do X, Municípios (UF pelo número CNJ), União (PGFN).
 - Esfera administrativa: aba **PGE** (dívida ativa estadual) e aba **PGFN** (tributário / previdenciário / multa trabalhista) da mesma planilha. PGFN só com o valor de cada devedor (sem natureza): a tabela vira "Débitos por devedor" (`pgfnDevedores`), em vez de pôr tudo em "Tributário".
 - Sem execução fiscal (só dívida ativa): textos e nota da conclusão dizem que o valor é a dívida ativa, sem "0 processos, todos em tramitação".
+- Slide da dívida ativa (27/11/2026), no lugar do painel cheio de zeros quando a área só manda a aba PGE/PGFN: três cartões (dívida ativa total, estadual/PGE, federal/PGFN — "Nenhum débito" quando zero), tabela **Composição da dívida ativa** (natureza ou devedor, órgão, valor, % do total; até 5 linhas, as menores somadas em "Demais (n)"; linha TOTAL) e quadro **Concentração** com a maior linha (% e valor). Composição (`composicao` em `analisarTributario`): linhas da aba PGE (`pgeItens`; IPVA, ICMS, taxa… são natureza, o resto é tratado como nome de devedor; texto todo em maiúsculas vira "Taxa Judiciária", sigla fica "IPVA") e da PGFN (devedores ou naturezas). Com a PGFN por devedor, a coluna e os subtítulos falam em "devedor". Pontos de atenção e leitura dizem qual natureza concentra a dívida quando há mais de uma linha ("IPVA responde por … (99,8%)", "concentrada em IPVA (99,8%)").
+- Modelo ativo sem `SLIDE_TRIB_DIVIDA` (anterior a 27/11/2026): a apresentação usa o painel tributário (`fallback` do `SlideSpec`).
 - Na conclusão: judicial + administrativo, com nota de rodapé.
 
 **Recuperação de Crédito** (`analisarRecCred`) — só processos ativos
