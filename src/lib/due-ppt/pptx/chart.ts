@@ -24,6 +24,8 @@ import {
 export type ChartData = {
   categories: string[];
   series: Array<{ name?: string; values: number[] }>;
+  /** Formato dos rótulos de dados (código do Excel), no lugar do que vem no modelo. */
+  labelFormat?: string;
 };
 
 function colLetter(i: number): string {
@@ -204,6 +206,81 @@ function updateChartXml(doc: XDocument, data: ChartData, hasWorkbook: boolean): 
   });
   hideZeroPercentLabels(doc);
   ajustarEixoFixo(doc, data);
+  if (data.labelFormat) formatoDosRotulos(doc, data.labelFormat);
+  ajustarLinha(doc, n);
+  ajustarEixoCategorias(doc, n);
+}
+
+function formatoDosRotulos(doc: XDocument, formatCode: string): void {
+  for (const ser of desc(doc, NS.c, "ser")) {
+    const dLbls = kid(ser, NS.c, "dLbls");
+    if (!dLbls) continue;
+    let numFmt = kid(dLbls, NS.c, "numFmt");
+    if (!numFmt) {
+      numFmt = el(doc, "numFmt");
+      dLbls.insertBefore(numFmt, kids(dLbls, NS.c, "dLbl").length ? null : dLbls.firstChild);
+    }
+    numFmt.setAttribute("formatCode", formatCode);
+    numFmt.setAttribute("sourceLinked", "0");
+  }
+}
+
+/**
+ * Gráfico de linha: o modelo marca (bolinha) só os pontos do exemplo e deixa parte dos rótulos à
+ * direita do ponto, que encostam no eixo e no ponto seguinte. Todo ponto ganha a bolinha e o rótulo
+ * vai para cima.
+ */
+function ajustarLinha(doc: XDocument, n: number): void {
+  for (const chart of desc(doc, NS.c, "lineChart")) {
+    for (const ser of kids(chart, NS.c, "ser")) {
+      const dPts = kids(ser, NS.c, "dPt");
+      const ultimo = dPts[dPts.length - 1];
+      if (ultimo && dPts.every((d) => kid(d, NS.c, "marker"))) {
+        const tem = new Set(dPts.map((d) => Number(kid(d, NS.c, "idx")?.getAttribute("val") ?? "-1")));
+        let ancora = ultimo;
+        for (let i = 0; i < n; i++) {
+          if (tem.has(i)) continue;
+          const novo = ultimo.cloneNode(true) as XElement;
+          kid(novo, NS.c, "idx")?.setAttribute("val", String(i));
+          ser.insertBefore(novo, ancora.nextSibling);
+          ancora = novo;
+        }
+      }
+      const dLbls = kid(ser, NS.c, "dLbls");
+      for (const pos of dLbls ? desc(dLbls, NS.c, "dLblPos") : []) pos.setAttribute("val", "t");
+    }
+  }
+}
+
+/**
+ * Muitas categorias (ex.: 11 anos no Trabalhista): os rótulos do eixo grudam ("20162017…"). A letra
+ * diminui e, sem eixo de valores à esquerda, a área do gráfico ocupa a largura toda.
+ */
+function ajustarEixoCategorias(doc: XDocument, n: number): void {
+  if (n < 9) return;
+  const max = n >= 10 ? 800 : 900;
+  // Só eixo de categorias horizontal (embaixo/em cima); no de barras deitadas cada rótulo tem sua linha.
+  const horizontais = desc(doc, NS.c, "catAx").filter((ax) => ["b", "t"].includes(kid(ax, NS.c, "axPos")?.getAttribute("val") ?? ""));
+  if (!horizontais.length) return;
+  for (const ax of horizontais) {
+    for (const r of desc(ax, NS.a, "defRPr")) {
+      const sz = Number(r.getAttribute("sz") ?? "0");
+      if (!sz || sz > max) r.setAttribute("sz", String(max));
+    }
+  }
+  const semEixoValores = desc(doc, NS.c, "valAx").every((ax) => kid(ax, NS.c, "delete")?.getAttribute("val") === "1");
+  const plot = firstDesc(doc, NS.c, "plotArea");
+  const manual = plot ? firstDesc(kid(plot, NS.c, "layout") ?? plot, NS.c, "manualLayout") : null;
+  const x = manual ? kid(manual, NS.c, "x") : null;
+  const w = manual ? kid(manual, NS.c, "w") : null;
+  if (semEixoValores && x && w) {
+    const x0 = Number(x.getAttribute("val") ?? "0");
+    const w0 = Number(w.getAttribute("val") ?? "0");
+    if (x0 > 0.06) {
+      x.setAttribute("val", "0.04");
+      w.setAttribute("val", String(Math.min(0.94, x0 + w0 - 0.04)));
+    }
+  }
 }
 
 /** Máximo "redondo" com folga de 20% para os rótulos (9 → 12, 82 → 100, 223.642 → 300.000). */

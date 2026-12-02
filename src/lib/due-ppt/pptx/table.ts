@@ -76,6 +76,45 @@ export function setBodyRowHeight(doc: XDocument, name: string, emu: number): boo
   return true;
 }
 
+/** Respiro de cima e de baixo (marT/marB) de todas as células. Devolve false se a tabela não existe. */
+export function setCellPadding(doc: XDocument, name: string, emu: number): boolean {
+  const frame = findShape(doc, name);
+  const tbl = frame ? firstDesc(frame, NS.a, "tbl") : null;
+  if (!tbl) return false;
+  for (const tc of desc(tbl, NS.a, "tc")) {
+    let tcPr = kids(tc, NS.a, "tcPr")[0];
+    if (!tcPr) {
+      tcPr = doc.createElementNS(NS.a, "a:tcPr");
+      tc.appendChild(tcPr);
+    }
+    tcPr.setAttribute("marT", String(Math.round(emu)));
+    tcPr.setAttribute("marB", String(Math.round(emu)));
+  }
+  return true;
+}
+
+/**
+ * Redistribui a largura da tabela entre as colunas na proporção de `pesos` (a largura total não muda).
+ * Com número de colunas diferente do de pesos, a tabela fica como está. Devolve false se não existe.
+ */
+export function setColumnWidths(doc: XDocument, name: string, pesos: number[]): boolean {
+  const frame = findShape(doc, name);
+  const tbl = frame ? firstDesc(frame, NS.a, "tbl") : null;
+  const grid = tbl ? firstDesc(tbl, NS.a, "tblGrid") : null;
+  if (!tbl || !grid) return false;
+  const cols = kids(grid, NS.a, "gridCol");
+  const soma = pesos.reduce((s, p) => s + p, 0);
+  if (cols.length !== pesos.length || !(soma > 0)) return true;
+  const total = cols.reduce((s, c) => s + Number(c.getAttribute("w") ?? 0), 0);
+  let usado = 0;
+  cols.forEach((c, i) => {
+    const w = i === cols.length - 1 ? total - usado : Math.round((total * pesos[i]!) / soma);
+    c.setAttribute("w", String(w));
+    usado += w;
+  });
+  return true;
+}
+
 /**
  * Tira as colunas cujo cabeçalho (1ª linha) contém `texto` — ex.: o campo de uma coluna que a
  * área não usa. Modelo sem essa coluna fica como está. Devolve false se a tabela não existe.

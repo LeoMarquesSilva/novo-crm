@@ -253,7 +253,21 @@ describe("Tributário", () => {
       { rotulo: "Fulano de Tal", orgao: "PGFN", tipo: "devedor", valor: 300 },
     ]);
     expect(a.pontos).toContain("IPVA responde por R$ 700,00 (53,8%) da dívida ativa.");
-    expect(a.leitura).toContain("em dívida ativa estadual, concentrada em IPVA (53,8%)");
+    // Na leitura a fatia é a do órgão (700 de 1.000 da PGE); nos pontos, do total.
+    expect(a.leitura).toContain("em dívida ativa estadual, concentrada em IPVA (70,0%)");
+  });
+
+  it("status 'EM SUSPENSÃO' conta como suspenso; com execução fiscal a leitura não fala em concentração", () => {
+    const a = analisarTributario(
+      [
+        proc({ numero: "0000001-11.2010.4.03.6100", poloAtivo: "UNIAO FEDERAL - FAZENDA NACIONAL", situacao: "EM SUSPENSÃO", valorCausa: 10 }),
+        proc({ numero: "0000002-22.2013.4.03.6100", poloAtivo: "UNIAO FEDERAL - FAZENDA NACIONAL", situacao: "EM TRAMITAÇÃO", valorCausa: 20 }),
+      ],
+      { pge: null, pgfn: { tributario: 300, previdenciario: 100, multa: 0 } },
+    );
+    expect(a.suspensos).toBe(1);
+    expect(a.pontos).toContain("1 processo(s) suspenso(s); 1 em tramitação.");
+    expect(a.leitura).not.toContain("concentrada");
   });
 
   it("rótulo no meio da frase: sigla fica, resto em minúsculas; devedor fica como está", () => {
@@ -264,6 +278,21 @@ describe("Tributário", () => {
 });
 
 describe("Recuperação de crédito", () => {
+  it("junta a mesma classe com e sem acento no gráfico por tipo de ação", () => {
+    const a = analisarRecCred(
+      [
+        proc({ numero: "1", classe: "PROCEDIMENTO COMUM CÍVEL", valorCausa: 100 }),
+        proc({ numero: "2", classe: "PROCEDIMENTO COMUM CIVEL", valorCausa: 50 }),
+        proc({ numero: "3", classe: "MANDADO DE SEGURANCA CIVEL", valorCausa: 10 }),
+      ],
+      new Date("2026-11-30T12:00:00Z"),
+    );
+    expect(a.porTipo).toEqual([
+      { classe: "PROCEDIMENTO COMUM CÍVEL", valor: 150, qtd: 2 },
+      { classe: "MANDADO DE SEGURANÇA CÍVEL", valor: 10, qtd: 1 },
+    ]);
+  });
+
   it("considera só ativos e distribui por faixa e tempo de tramitação", () => {
     const hoje = new Date("2026-10-20T12:00:00Z");
     const ps = [

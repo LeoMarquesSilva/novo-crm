@@ -11,13 +11,13 @@ export type Agrupado = { nome: string; qtd: number; valor: number };
 // Ordem do andamento do processo.
 const ORDEM_FASES = ["conhecimento", "recursal", "liquidacao", "execucao", "cumprimento de sentenca"];
 
+// Aceita o status com "em"/"processo" na frente ("EM SUSPENSÃO", planilha do Tributário).
 export function isArquivado(p: Processo): boolean {
-  const s = normalizarTexto(p.situacao);
-  return s.startsWith("arquiv") || s.startsWith("baixad") || s.startsWith("extint") || s.startsWith("encerr");
+  return /^(em |processo )?(arquiv|baixad|extint|encerr)/.test(normalizarTexto(p.situacao));
 }
 
 export function isSuspenso(p: Processo): boolean {
-  return normalizarTexto(p.situacao).startsWith("suspen");
+  return /^(em |processo )?(suspen|sobrest)/.test(normalizarTexto(p.situacao));
 }
 
 function soma(ps: Processo[], f: (p: Processo) => number): number {
@@ -536,11 +536,14 @@ export function analisarTributario(processos: Processo[], extras: ExtrasTributar
   const composicao = composicaoDividaAtiva(extras, pge, pgfn, pgfnDevedores);
   const principal = composicao.length > 1 && administrativo > 0 ? composicao[0]! : null;
   const fatiaPrincipal = principal ? principal.valor / administrativo : 0;
+  // Na leitura, a fatia é a do órgão ("R$ X em dívida ativa estadual, concentrada em ICMS (y%)").
+  const subtotalOrgao = principal ? (principal.orgao === "PGE" ? pge : pgfnTotal) : 0;
+  const fatiaNoOrgao = principal && subtotalOrgao > 0 ? principal.valor / subtotalOrgao : 0;
 
   const pontos: string[] = [];
   const top = origens[0];
   if (top && passivoJudicial > 0) {
-    pontos.push(`Maior concentração: ${top.origem} (${pct(top.valor / passivoJudicial, 2)} do valor).`);
+    pontos.push(`Maior concentração: ${top.origem}, com ${pct(top.valor / passivoJudicial, 2)} do valor.`);
   }
   if (maior && maior.valorCausa > 0) {
     const a = ano(maior);
@@ -570,8 +573,11 @@ export function analisarTributario(processos: Processo[], extras: ExtrasTributar
       : `Foram identificados ${considerados.length} processos judiciais de natureza tributária (execuções fiscais)${suspensos === 0 ? ", todos em tramitação" : ""}, com potencial passivo de ${brlCompacto(passivoJudicial)}.`,
   );
   const adm: string[] = [];
-  // Dívida concentrada numa natureza: a leitura diz qual (ex.: "concentrada em IPVA (99,8%)").
-  const concentrada = principal && fatiaPrincipal >= 0.5 ? `, concentrada em ${composicaoNoTexto(principal)} (${pct(fatiaPrincipal)})` : "";
+  // Só dívida ativa e concentrada numa natureza: a leitura diz qual (ex.: "concentrada em IPVA (99,8%)").
+  const concentrada =
+    considerados.length === 0 && principal && fatiaNoOrgao >= 0.5 && fatiaNoOrgao < 1
+      ? `, concentrada em ${composicaoNoTexto(principal)} (${pct(fatiaNoOrgao)})`
+      : "";
   if (pge > 0) adm.push(`${brlCompacto(pge)} em dívida ativa estadual${principal?.orgao === "PGE" ? concentrada : ""}`);
   if (pgfnTotal > 0) adm.push(`${brlCompacto(pgfnTotal)} em dívida ativa federal${principal?.orgao === "PGFN" ? concentrada : ""}`);
   if (adm.length || extras.pge != null || extras.pgfn != null) {
@@ -637,8 +643,10 @@ export function analisarRecCred(processos: Processo[], hoje: Date): AnaliseRecCr
 
   const tipos = new Map<string, { classe: string; valor: number; qtd: number }>();
   for (const p of ativos) {
-    const k = (p.classe || "Não informada").toUpperCase();
-    const g = tipos.get(k) ?? { classe: k, valor: 0, qtd: 0 };
+    // "PROCEDIMENTO COMUM CÍVEL" e "PROCEDIMENTO COMUM CIVEL" são a mesma classe (DUE Petro Tanque, 11/2026).
+    const nome = acentuar((p.classe || "Não informada").toUpperCase());
+    const k = normalizarTexto(nome);
+    const g = tipos.get(k) ?? { classe: nome, valor: 0, qtd: 0 };
     g.valor += p.valorCausa;
     g.qtd += 1;
     tipos.set(k, g);

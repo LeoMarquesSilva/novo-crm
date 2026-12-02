@@ -113,10 +113,10 @@ const ACENTOS: Record<string, string> = {
   citacao: "citação", civel: "cível", civeis: "cíveis", cobranca: "cobrança", conceicao: "conceição",
   decisao: "decisão", distribuicao: "distribuição", execucao: "execução", execucoes: "execuções",
   falencia: "falência", familia: "família", fiduciaria: "fiduciária", homologacao: "homologação", judiciaria: "judiciária", judiciarias: "judiciárias",
-  indenizacao: "indenização", intimacao: "intimação", joao: "joão", juridica: "jurídica", liquidacao: "liquidação",
+  indenizacao: "indenização", intimacao: "intimação", joao: "joão", jose: "josé", juridica: "jurídica", liquidacao: "liquidação",
   monitoria: "monitória", obrigacao: "obrigação", obrigacoes: "obrigações", peticao: "petição",
   prestacao: "prestação", publica: "pública", recuperacao: "recuperação", regiao: "região",
-  reparacao: "reparação", rescisao: "rescisão", sao: "são", sentenca: "sentença", servico: "serviço",
+  reparacao: "reparação", rescisao: "rescisão", sao: "são", seguranca: "segurança", sentenca: "sentença", servico: "serviço",
   servicos: "serviços", taubate: "taubaté", titulo: "título", titulos: "títulos", unica: "única",
 };
 

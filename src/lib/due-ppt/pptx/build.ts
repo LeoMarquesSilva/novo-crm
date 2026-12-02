@@ -19,9 +19,9 @@ import {
   union,
   type Box,
 } from "./shapes";
-import { dropColumnsByHeader, fillTable, keepColumns, setBodyRowHeight, type TableRows } from "./table";
+import { dropColumnsByHeader, fillTable, keepColumns, setBodyRowHeight, setCellPadding, setColumnWidths, type TableRows } from "./table";
 import { fillTokens, type TokenValues } from "./text";
-import { NS, allKids, desc, type XDocument, type XElement } from "./xml";
+import { NS, desc, type XDocument, type XElement } from "./xml";
 
 export type SlideOp =
   /** Remove shapes pelo nome exato ou prefixo (terminado em "*"). */
@@ -39,8 +39,8 @@ export type SlideOp =
     }
   /** Barra proporcional: largura de `bar` = largura de `track` × ratio. */
   | { kind: "bar"; track: string; bar: string; ratio: number }
-  /** Grupos (cards) em uma linha centralizada; os fora da lista saem. */
-  | { kind: "cardRow"; order: string[]; all: string[]; keepTemplateLayoutWhen?: number }
+  /** Grupos (cards) em uma linha centralizada, na ordem de `order`; os fora da lista saem. */
+  | { kind: "cardRow"; order: string[]; all: string[] }
   /** Rótulos alinhados às barras de um gráfico de barras horizontais (de cima para baixo). */
   | { kind: "pills"; prefix: string; count: number }
   /**
@@ -59,6 +59,10 @@ export type SlideOp =
   | { kind: "dropColumns"; table: string; header: string }
   /** Altura mínima das linhas (menos o cabeçalho), em polegadas. */
   | { kind: "rowHeight"; table: string; hIn: number }
+  /** Larguras das colunas, em proporção (`widthsIn` é reescalado para a largura atual da tabela). */
+  | { kind: "colWidths"; table: string; widthsIn: number[] }
+  /** Respiro de cima e de baixo das células, em polegadas. */
+  | { kind: "cellPadding"; table: string; vIn: number }
   | { kind: "shift"; names: string[]; dxIn?: number; dyIn?: number };
 
 export type SlideSpec = {
@@ -203,23 +207,60 @@ function opBar(doc: XDocument, op: Extract<SlideOp, { kind: "bar" }>) {
   setSize(bar, Math.max(inch(0.04), box(track).w * ratio));
 }
 
-/** Card principal do grupo: maior retângulo sem rotação. */
-function cardBox(group: XElement): Box {
-  let best: { area: number; b: Box } | null = null;
-  const walk = (el: XElement) => {
-    for (const c of allKids(el)) {
-      if (c.localName === "sp") {
-        const xfrm = desc(c, NS.a, "xfrm")[0];
-        const rot = xfrm?.getAttribute("rot");
-        if (!rot || rot === "0") {
-          const b = absBox(c);
-          if (!best || b.w * b.h > best.area) best = { area: b.w * b.h, b };
-        }
-      } else if (c.localName === "grpSp") walk(c);
-    }
-  };
-  walk(group);
-  return (best as { area: number; b: Box } | null)?.b ?? absBox(group);
+/** Giro do shape em graus (0–359). */
+function rotacao(sp: XElement): number {
+  const xfrm = desc(sp, NS.a, "xfrm")[0];
+  return ((Math.round(Number(xfrm?.getAttribute("rot") ?? "0") / 60000) % 360) + 360) % 360;
+}
+
+/** Caixa que aparece no slide: girado 90°/270°, largura e altura trocam em volta do centro. */
+function caixaVisivel(sp: XElement): Box {
+  const b = absBox(sp);
+  const r = rotacao(sp);
+  return r === 90 || r === 270 ? { x: b.x + (b.w - b.h) / 2, y: b.y + (b.h - b.w) / 2, w: b.h, h: b.w } : b;
+}
+
+/** Escala dos grupos acima do shape (slide ÷ coordenadas do filho). */
+function escalaDosGrupos(sp: XElement): { sx: number; sy: number } {
+  let sx = 1;
+  let sy = 1;
+  for (let p = sp.parentNode as XElement | null; p && p.localName === "grpSp"; p = p.parentNode as XElement | null) {
+    const x = desc(p, NS.a, "xfrm")[0];
+    const ext = x ? desc(x, NS.a, "ext")[0] : null;
+    const chExt = x ? desc(x, NS.a, "chExt")[0] : null;
+    const cx = Number(chExt?.getAttribute("cx") ?? "0");
+    const cy = Number(chExt?.getAttribute("cy") ?? "0");
+    if (cx) sx *= Number(ext?.getAttribute("cx") ?? cx) / cx;
+    if (cy) sy *= Number(ext?.getAttribute("cy") ?? cy) / cy;
+  }
+  return { sx, sy };
+}
+
+/**
+ * Partes do card de área: o fundo dourado (retângulo deitado, girado 90°/270°) e o card branco
+ * (o maior dos outros, que no modelo pode estar girado 180°).
+ */
+function partesDoCard(group: XElement): { card: Box; fundo: XElement | null } {
+  const sps = desc(group, NS.p, "sp");
+  const fundo = sps.find((sp) => [90, 270].includes(rotacao(sp))) ?? null;
+  let card: Box | null = null;
+  for (const sp of sps) {
+    if (sp === fundo) continue;
+    const b = caixaVisivel(sp);
+    if (!card || b.w * b.h > card.w * card.h) card = b;
+  }
+  return { card: card ?? absBox(group), fundo };
+}
+
+/** Fundo dourado centrado atrás do card e aparecendo em cima dele (no modelo, um card o tinha embaixo). */
+function alinharFundo(group: XElement): void {
+  const { card, fundo } = partesDoCard(group);
+  if (!fundo) return;
+  const f = caixaVisivel(fundo);
+  const { sx, sy } = escalaDosGrupos(fundo);
+  const dx = card.x + card.w / 2 - (f.x + f.w / 2);
+  const dy = card.y - inch(0.125) - f.y;
+  moveBy(fundo, dx / sx, dy / sy);
 }
 
 function opCardRow(doc: XDocument, op: Extract<SlideOp, { kind: "cardRow" }>) {
@@ -230,17 +271,42 @@ function opCardRow(doc: XDocument, op: Extract<SlideOp, { kind: "cardRow" }>) {
   }
   const keep = op.order.filter((n) => groups.has(n));
   for (const [n, g] of groups) if (!keep.includes(n)) removeShape(g);
-  if (op.keepTemplateLayoutWhen != null && keep.length >= op.keepTemplateLayoutWhen) return;
   if (!keep.length) return;
-  const cards = keep.map((n) => ({ n, g: groups.get(n)!, b: cardBox(groups.get(n)!) }));
-  // Referência: posição/espaçamento dos cards da linha principal do modelo.
-  const rowY = Math.max(...cards.map((c) => c.b.y));
-  const cardW = Math.max(...cards.map((c) => c.b.w));
-  const step = cardW + inch(0.77);
+  for (const n of keep) alinharFundo(groups.get(n)!);
+  const cards = keep.map((n) => ({ n, g: groups.get(n)!, b: partesDoCard(groups.get(n)!).card }));
   const slideW = inch(13.333);
+  const cardW = Math.max(...cards.map((c) => c.b.w));
+  const cardH = Math.max(...cards.map((c) => c.b.h));
+  const moverPara = (c: (typeof cards)[number], x: number, y: number) => moveBy(c.g, x - c.b.x, y - c.b.y);
+
+  if (keep.length === 5) {
+    // Cinco áreas não cabem numa linha: 2 à esquerda, 1 no meio e 2 à direita (DUE Petro Tanque, 12/2026).
+    const topo = inch(1.15);
+    const base = inch(6.85);
+    const vao = inch(0.55);
+    const fundoAcima = inch(0.125);
+    const bloco = 2 * (fundoAcima + cardH) + vao;
+    const y1 = topo + (base - topo - bloco) / 2 + fundoAcima;
+    const y2 = y1 + cardH + vao + fundoAcima;
+    const meio = slideW / 2;
+    const d = inch(4.1);
+    const x = (centro: number) => centro - cardW / 2;
+    moverPara(cards[0]!, x(meio - d), y1);
+    moverPara(cards[1]!, x(meio - d), y2);
+    moverPara(cards[2]!, x(meio), (y1 + y2) / 2);
+    moverPara(cards[3]!, x(meio + d), y1);
+    moverPara(cards[4]!, x(meio + d), y2);
+    return;
+  }
+
+  // Até 4: uma linha centralizada, na altura da linha principal do modelo.
+  const rowY = Math.max(...cards.map((c) => c.b.y));
+  const sobra = slideW - 2 * inch(0.45) - keep.length * cardW;
+  const gap = keep.length > 1 ? Math.max(inch(0.2), Math.min(inch(0.77), sobra / (keep.length - 1))) : 0;
+  const step = cardW + gap;
   const total = (keep.length - 1) * step + cardW;
   const x0 = (slideW - total) / 2;
-  cards.forEach((c, i) => moveBy(c.g, x0 + i * step - c.b.x, rowY - c.b.y));
+  cards.forEach((c, i) => moverPara(c, x0 + i * step, rowY));
 }
 
 function opPills(doc: XDocument, op: Extract<SlideOp, { kind: "pills" }>) {
@@ -386,6 +452,12 @@ export function buildDeck(template: ArrayBuffer | Uint8Array, spec: DeckSpec): B
           break;
         case "rowHeight":
           if (!setBodyRowHeight(doc, op.table, inch(op.hIn))) warn(`Tabela ${op.table} não encontrada em ${s.source}.`);
+          break;
+        case "cellPadding":
+          if (!setCellPadding(doc, op.table, inch(op.vIn))) warn(`Tabela ${op.table} não encontrada em ${s.source}.`);
+          break;
+        case "colWidths":
+          if (!setColumnWidths(doc, op.table, op.widthsIn)) warn(`Tabela ${op.table} não encontrada em ${s.source}.`);
           break;
         case "moveTo": {
           const shp = findShape(doc, op.name);

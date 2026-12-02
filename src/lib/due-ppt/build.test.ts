@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { composeDeck, ehPessoaFisica, escalaRazaoSocial, type AreaDados } from "./compose";
+import { composeDeck, ehPessoaFisica, escalaRazaoSocial, nomeCurto, type AreaDados } from "./compose";
 import { draftSchema } from "./draft";
 import { acentuar, separarDocumentos } from "./format";
 import { conferirModelo } from "./modelo";
@@ -200,6 +200,15 @@ describe.skipIf(!existsSync(MODELO))("apresentação gerada a partir do modelo d
       .map((c) => desc(pkg.xml(c), NS.c, "v").map((v) => v.textContent ?? ""))
       .find((vs) => vs.includes("MONITÓRIA"));
     expect(tipo).toBeDefined();
+    // Evolução por ano: rótulo em "R$ … mi"/"R$ … mil" (antes "3.511k").
+    const formatos = chartPaths.flatMap((c) => desc(pkg.xml(c), NS.c, "numFmt").map((n) => n.getAttribute("formatCode") ?? ""));
+    expect(formatos).toContain('[>=1000000]"R$ "#,##0.0,," mi";[>=1]"R$ "#,##0," mil";""');
+    // Top 5: devedor mais largo, nº do processo sem quebra, respiro menor nas células.
+    const top5 = findShape(pkg.xml(painel), "TBL_RC_TOP5")!;
+    const larguras = desc(top5, NS.a, "gridCol").map((g) => Number(g.getAttribute("w")));
+    const total = larguras.reduce((a, b) => a + b, 0);
+    expect(larguras.map((w) => Math.round((w / total) * 100))).toEqual([5, 33, 39, 24]);
+    expect(desc(top5, NS.a, "tcPr").every((t) => t.getAttribute("marT") === String(Math.round(0.03 * 914400)))).toBe(true);
     for (const p of slides) expect(textoDoSlide(pkg, p)).not.toContain("{{");
   });
 
@@ -599,5 +608,78 @@ describe.skipIf(!existsSync(MODELO))("Tributário só com dívida ativa (27/11/2
     const marcadores = pkg.slidePaths().map((p) => slideMarker(pkg.xml(p)));
     expect(marcadores).toContain("SLIDE_TRIB_PAINEL");
     expect(marcadores).not.toContain("SLIDE_TRIB_DIVIDA");
+  });
+});
+
+describe("acabamento dos gráficos e do top 5 (DUE Petro Tanque, 12/2026)", () => {
+  it("nome curto do devedor: conectivo entre as palavras, sigla em maiúsculas, sem 'comércio de'", () => {
+    expect(nomeCurto("BANCO DO BRASIL S.A")).toBe("Banco do Brasil");
+    expect(nomeCurto("FULANO DO BRASIL - COOPERATIVA DE CREDITO")).toBe("Fulano do Brasil");
+    expect(nomeCurto("ALFA COMERCIO DE METAIS EIRELLI")).toBe("Alfa Metais");
+    expect(nomeCurto("XYZ DISTRIBUIDORA DE ROLAMENTOS INDUSTRIAIS LTDA")).toBe("XYZ Distribuidora");
+    expect(nomeCurto("POSTO ABC LTDA")).toBe("Posto ABC");
+    expect(nomeCurto("LESTER SEGURANCA PATRIMONIAL LTDA ME")).toBe("Lester Segurança");
+    expect(nomeCurto("SAO JOSE TRANSPORTES LTDA")).toBe("São José");
+    expect(nomeCurto("DEVEDOR 3 LTDA")).toBe("Devedor 3");
+  });
+
+  it.skipIf(!existsSync(MODELO))("gráfico de linha com muitos anos: bolinha e rótulo em cima em todos os pontos, eixo com letra menor", () => {
+    const modelo = new Uint8Array(readFileSync(MODELO));
+    const anos = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
+    const trab = anos.flatMap((ano, i) =>
+      Array.from({ length: i % 3 }, (_, k) => proc(i * 10 + k, { dataDistribuicao: `${ano}-03-10`, poloPassivo: "EMPRESA TESTE LTDA" })),
+    );
+    const draft = draftSchema.parse({ capa: { razaoSocial: "X" }, areas: { trabalhista: { incluir: true, variante: "painel" } } });
+    const { spec } = composeDeck({ draft, areas: [{ id: "trabalhista", processos: trab, extras: { pge: null, pgfn: null } }], hoje: new Date("2026-12-02T12:00:00Z") });
+    const pkg = new PptxPackage(buildDeck(modelo, spec).bytes);
+    const linha = pkg
+      .files()
+      .filter((f) => /^ppt\/charts\/chart\d+\.xml$/.test(f))
+      .map((f) => pkg.xml(f))
+      .find((x) => desc(x, NS.c, "lineChart").length > 0)!;
+    expect(linha).toBeDefined();
+    const n = desc(linha, NS.c, "cat").flatMap((c) => desc(c, NS.c, "pt")).length;
+    expect(n).toBeGreaterThanOrEqual(9);
+    const ser = desc(linha, NS.c, "ser")[0]!;
+    expect(desc(ser, NS.c, "dPt").filter((d) => desc(d, NS.c, "marker").length).length).toBe(n);
+    expect(desc(ser, NS.c, "dLblPos").every((p) => p.getAttribute("val") === "t")).toBe(true);
+    const eixo = desc(linha, NS.c, "catAx")[0]!;
+    expect(desc(eixo, NS.a, "defRPr").every((r) => Number(r.getAttribute("sz")) <= 900)).toBe(true);
+  });
+});
+
+describe.skipIf(!existsSync(MODELO))("slide Áreas envolvidas com as 5 áreas (DUE Petro Tanque, 12/2026)", () => {
+  it("2 cards à esquerda, 1 no meio e 2 à direita", () => {
+    const modelo = new Uint8Array(readFileSync(MODELO));
+    const draft = draftSchema.parse({
+      capa: { razaoSocial: "X" },
+      areas: { reestruturacao: { incluir: true }, rec_cred: { incluir: true }, civel: { incluir: true }, trabalhista: { incluir: true }, tributario: { incluir: true } },
+      reestruturacao: { falencias: [{ autos: "1", requerente: "A", devedora: "X", situacao: "Em andamento" }] },
+    });
+    const p = (i: number) => [proc(i, {}), proc(i + 1, {})];
+    const { spec } = composeDeck({
+      draft,
+      areas: [
+        { id: "rec_cred", processos: p(10), extras: { pge: null, pgfn: null } },
+        { id: "civel", processos: p(20), extras: { pge: null, pgfn: null } },
+        { id: "trabalhista", processos: p(30), extras: { pge: null, pgfn: null } },
+        { id: "tributario", processos: p(40), extras: { pge: 1, pgfn: null } },
+      ],
+      hoje: new Date("2026-12-02T12:00:00Z"),
+    });
+    const pkg = new PptxPackage(buildDeck(modelo, spec).bytes);
+    const slide = pkg.slidePaths().find((x) => slideMarker(pkg.xml(x)) === "SLIDE_AREAS")!;
+    const xml = pkg.xml(slide);
+    const g = (n: string) => box(findShape(xml, n)!);
+    const [reest, rc, civel, trab, trib] = ["AREA_REESTRUTURACAO", "AREA_REC_CRED", "AREA_CIVEL", "AREA_TRABALHISTA", "AREA_TRIBUTARIO"].map(g);
+    // Coluna da esquerda e da direita: um card em cima do outro; o do meio entre as duas linhas.
+    expect(Math.abs(reest!.x - rc!.x)).toBeLessThan(914400 * 0.3);
+    expect(Math.abs(trab!.x - trib!.x)).toBeLessThan(914400 * 0.3);
+    expect(reest!.y).toBeLessThan(rc!.y);
+    expect(trab!.y).toBeLessThan(trib!.y);
+    expect(reest!.x).toBeLessThan(civel!.x);
+    expect(civel!.x).toBeLessThan(trab!.x);
+    expect(civel!.y).toBeGreaterThan(reest!.y);
+    expect(civel!.y).toBeLessThan(rc!.y);
   });
 });

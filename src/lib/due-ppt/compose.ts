@@ -203,15 +203,49 @@ function minusc(s: string): string {
   return s ? acentuar(s).toLowerCase() : "";
 }
 
-/** "LESTER SEGURANCA PATRIMONIAL LTDA ME" → "Lester Seguranca" (tabela estreita do top 5). */
+const CONECTIVOS = /^(de|da|do|das|dos|e)$/i;
+/** Palavras curtas que não são sigla ("São", "Rio"…); as outras de 2–3 letras em maiúsculas ficam sigla ("XYZ", "ABC"). */
+const CURTAS_COMUNS = new Set(["sao", "rio", "boa", "bom", "sul", "luz", "sol", "mar", "bem", "paz", "fe", "lar", "ana", "rei"]);
+/** O que cabe numa linha da coluna "Devedor" do top 5. */
+const MAX_NOME_CURTO = 20;
+
+/**
+ * Nome para a tabela estreita do top 5: "LESTER SEGURANCA PATRIMONIAL LTDA ME" → "Lester Segurança";
+ * "BANCO DO BRASIL S.A" → "Banco do Brasil"; "XYZ DISTRIBUIDORA DE ROLAMENTOS" → "XYZ Distribuidora".
+ */
 export function nomeCurto(partes: string): string {
   const nome = primeiraParte(partes)
-    .replace(/\b(ltda|me|epp|eireli|s\.?\s?a\.?|s\/a|cia|comercio|industria)\b\.?/gi, " ")
+    .split(/\s+[-–]\s+/)[0]!
+    .replace(/\b(ltda|me|epp|eirell?i|s\.?\s?a\.?|s\/a|cia)\b\.?/gi, " ")
+    // "ALFA COMERCIO DE METAIS" → "ALFA METAIS" (sem sobrar o "de").
+    .replace(/\b(com[eé]rcio|ind[uú]stria)(\s+(de|da|do|das|dos|e)\b)?/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!nome) return "—";
-  const palavras = nome.split(" ").filter((w) => !/^(de|da|do|das|dos|e)$/i.test(w));
-  return tituloNome(palavras.slice(0, 2).join(" "));
+  // Até 2 palavras que contam, com o "do/da" que fica entre elas.
+  const escolhidas: string[] = [];
+  let contam = 0;
+  for (const w of nome.split(" ")) {
+    if (CONECTIVOS.test(w)) {
+      if (contam > 0) escolhidas.push(w);
+      continue;
+    }
+    if (contam === 2) break;
+    escolhidas.push(w);
+    contam++;
+  }
+  while (escolhidas.length && CONECTIVOS.test(escolhidas[escolhidas.length - 1]!)) escolhidas.pop();
+  const formatar = (ws: string[]) =>
+    ws
+      .map((w, i) => {
+        if (i > 0 && CONECTIVOS.test(w)) return w.toLowerCase();
+        const letras = w.replace(/[^A-Za-zÀ-ÿ]/g, "");
+        const sigla = letras.length >= 2 && letras.length <= 3 && w === w.toUpperCase() && !CURTAS_COMUNS.has(normalizarTexto(w));
+        return sigla ? w : acentuar(tituloNome(w));
+      })
+      .join(" ");
+  const curto = formatar(escolhidas);
+  return curto.length <= MAX_NOME_CURTO ? curto : formatar(escolhidas.slice(0, 1));
 }
 
 function statusProcesso(p: Processo): string {
@@ -664,7 +698,12 @@ function painelRecCred(a: AnaliseRecCred): SlideSpec {
         series: [{ values: asc.map((t) => t.valor) }, { values: asc.map((t) => t.qtd) }],
       },
       CHART_RC_FAIXA: { categories: FAIXAS_VALOR.map((f) => f.rotulo), series: [{ values: a.faixas }] },
-      CHART_RC_ANO: { categories: a.porAno.map((x) => x.ano), series: [{ values: a.porAno.map((x) => x.valor) }] },
+      CHART_RC_ANO: {
+        categories: a.porAno.map((x) => x.ano),
+        series: [{ values: a.porAno.map((x) => x.valor) }],
+        // "R$ 3,5 mi" / "R$ 66 mil" em vez de "3.511k"; ano sem valor fica sem rótulo.
+        labelFormat: '[>=1000000]"R$ "#,##0.0,," mi";[>=1]"R$ "#,##0," mil";""',
+      },
       CHART_RC_TEMPO: { categories: FAIXAS_TEMPO.map((f) => f.rotulo), series: [{ values: a.tempo }] },
     },
     tables: {
@@ -675,7 +714,13 @@ function painelRecCred(a: AnaliseRecCred): SlideSpec {
         valor: brlInteiro(t.valor),
       })),
     },
-    ops: [{ kind: "pills", prefix: "RC_TIPO_QTD", count: tipos.length }],
+    ops: [
+      { kind: "pills", prefix: "RC_TIPO_QTD", count: tipos.length },
+      // Devedor mais largo (o nº do processo tinha folga): nome em uma linha, sem a tabela invadir o total.
+      { kind: "colWidths", table: "TBL_RC_TOP5", widthsIn: [0.2, 1.36, 1.62, 0.98] },
+      // Linhas na altura do modelo: com o respiro padrão elas cresciam e a última encostava no "Total dos 5".
+      { kind: "cellPadding", table: "TBL_RC_TOP5", vIn: 0.03 },
+    ],
   };
 }
 
@@ -1129,7 +1174,6 @@ export function composeDeck(input: ComposeInput): ComposeResult {
           kind: "cardRow",
           order: ids.map((id) => DUE_AREAS[id].cardGroup),
           all: DUE_AREA_IDS.map((id) => DUE_AREAS[id].cardGroup),
-          keepTemplateLayoutWhen: DUE_AREA_IDS.length,
         },
       ],
     },
