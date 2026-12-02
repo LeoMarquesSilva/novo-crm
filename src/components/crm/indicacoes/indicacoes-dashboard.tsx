@@ -45,7 +45,7 @@ import {
 } from "@/lib/crm/indicacoes/relatorio";
 import { cn } from "@/lib/utils";
 import { AJUDA, AJUDA_ASSINATURA, AJUDA_FONTES, AJUDA_MOTIVO, AJUDA_NATUREZA, AJUDA_PENDENCIA, AJUDA_STATUS, AJUDA_TIPO_INDICACAO, type ChaveAjuda, type Dica } from "./indicacoes-ajuda";
-import { Anel, BarraComposicao, EvolucaoMensal, Legenda } from "./indicacoes-graficos";
+import { Anel, BarraComposicao, COR_PERDIDA, EvolucaoMensal, Legenda } from "./indicacoes-graficos";
 import { IndicacaoDrawer } from "./indicacao-drawer";
 import {
   Ajuda,
@@ -261,7 +261,7 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
                 {geral.emAndamento} em andamento
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="size-2 rounded-[2px] bg-neutral-300" aria-hidden />
+                <span className={cn("size-2 rounded-[2px]", COR_PERDIDA)} aria-hidden />
                 {geral.perdidas} perdidas
               </span>
             </p>
@@ -665,18 +665,60 @@ function Kpi({ icone: Icone, rotulo, chave, valor, lateral, children }: { icone:
 
 /* --------------------------------------------------------------- Por tipo */
 
+type OrdemTipo = "recebido" | "indicacoes" | "conversao";
+const ORDEM_TIPO: Record<OrdemTipo, { rotulo: string; frase: string; cor: string }> = {
+  recebido: { rotulo: "Honorários", frase: "honorários recebidos", cor: "bg-chart-3" },
+  indicacoes: { rotulo: "Indicações", frase: "número de indicações", cor: "bg-chart-1" },
+  conversao: { rotulo: "Conversão", frase: "conversão (ganhas ÷ encerradas)", cor: "bg-chart-2" },
+};
+
+const encerradas = (t: { ganhas: number; perdidas: number }) => t.ganhas + t.perdidas;
+
+/**
+ * Por tipo de quem indicou. O seletor escolhe a ordem; o número em destaque e a barra mostram a mesma medida, e a
+ * linha de baixo traz todas (a escolhida em negrito), para a ordem nunca parecer fora de lugar.
+ */
 function PorTipo({ tipos, tipoAtivo, onTipo }: { tipos: ReturnType<typeof resumoPorTipo>; tipoAtivo: string | null; onTipo: (t: string | null) => void }) {
-  const maxRecebido = Math.max(1, ...tipos.map((t) => t.recebido));
+  const [ordem, setOrdem] = useState<OrdemTipo>("recebido");
+  const ordenados = useMemo(
+    () =>
+      [...tipos].sort((a, b) =>
+        ordem === "recebido"
+          ? b.recebido - a.recebido || b.ganhas - a.ganhas
+          : ordem === "indicacoes"
+            ? b.indicacoes - a.indicacoes || b.ganhas - a.ganhas
+            : (b.conversao ?? -1) - (a.conversao ?? -1) || encerradas(b) - encerradas(a),
+      ),
+    [tipos, ordem],
+  );
+  const valor = (t: (typeof tipos)[number]) => (ordem === "recebido" ? t.recebido : ordem === "indicacoes" ? t.indicacoes : (t.conversao ?? 0) * 100);
+  const max = ordem === "conversao" ? 100 : Math.max(1, ...tipos.map(valor));
+  const destaque = (t: (typeof tipos)[number]) =>
+    ordem === "recebido" ? money(t.recebido) : ordem === "indicacoes" ? plural(t.indicacoes, "indicação", "indicações") : pct(t.conversao);
+  const sub = (t: (typeof tipos)[number]) =>
+    ordem === "conversao" ? `${t.ganhas} de ${plural(encerradas(t), "encerrada", "encerradas")}` : `${t.indicadores} ${t.indicadores === 1 ? "indicou" : "indicaram"}`;
+  const forte = (k: OrdemTipo) => (ordem === k ? "font-semibold text-foreground" : "");
+
   return (
-    <Panel title="Por tipo de indicação" description="Clique num tipo para filtrar a tela toda." info={AJUDA.porTipo.texto}>
+    <Panel title="Por tipo de indicação" description={`Ordenado por ${ORDEM_TIPO[ordem].frase}; a barra mostra a mesma medida. Clique num tipo para filtrar a tela toda.`} info={AJUDA.porTipo.texto}>
+      <div className="mb-3 flex items-center gap-1.5">
+        <SegmentedTabs<OrdemTipo>
+          label="Ordenar por"
+          value={ordem}
+          onChange={setOrdem}
+          options={(Object.keys(ORDEM_TIPO) as OrdemTipo[]).map((k) => ({ key: k, label: ORDEM_TIPO[k].rotulo }))}
+        />
+        <Ajuda chave="ordemPorTipo" />
+      </div>
       {tipos.length === 0 && <Vazio texto="Nenhuma indicação com esses filtros." />}
-      <ul className="-mx-2 space-y-1">
-        {tipos.map((t) => {
+      <ol className="-mx-2 space-y-1">
+        {ordenados.map((t, i) => {
           const ativo = tipoAtivo === t.tipo;
           return (
             <li key={t.tipo}>
               <CartaoClicavel onClick={() => onTipo(ativo ? null : t.tipo)} rotulo={ativo ? `Tirar o filtro ${t.tipo}` : `Filtrar a tela por ${t.tipo}`} ativo={ativo} className={cn("rounded-(--radius-v2-md) transition-colors", ativo ? "bg-interactive-50 ring-1 ring-interactive-300" : "hover:bg-neutral-50")}>
-                <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-2 py-2">
+                <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-2 py-2">
+                  <span className="w-4 text-right text-xs tabular-nums text-muted-foreground">{i + 1}</span>
                   <TipoIcone tipo={t.tipo} tamanho={32} />
                   <span className="min-w-0">
                     <Interativo>
@@ -684,21 +726,22 @@ function PorTipo({ tipos, tipoAtivo, onTipo }: { tipos: ReturnType<typeof resumo
                         <span className="block truncate text-[13px] font-semibold text-foreground">{t.tipo}</span>
                       </ComDica>
                     </Interativo>
-                    <span className="block text-xs text-muted-foreground">
-                      {t.ganhas} de {t.indicacoes} ganhas · {pct(t.conversao)}
+                    <span className="block text-xs leading-5 text-muted-foreground">
+                      <span className={forte("indicacoes")}>{plural(t.indicacoes, "indicação", "indicações")}</span> · {t.ganhas} {t.ganhas === 1 ? "ganha" : "ganhas"} ·{" "}
+                      <span className={forte("conversao")}>{pct(t.conversao)} conversão</span> · <span className={forte("recebido")}>{money(t.recebido)}</span>
                     </span>
                   </span>
                   <span className="text-right">
-                    <span className="block text-[13px] font-semibold tabular-nums text-foreground">{money(t.recebido)}</span>
-                    <span className="block text-[11px] text-muted-foreground">{t.indicadores} {t.indicadores === 1 ? "indicou" : "indicaram"}</span>
+                    <span className="block text-[15px] font-bold tabular-nums text-foreground">{destaque(t)}</span>
+                    <span className="block text-[11px] text-muted-foreground">{sub(t)}</span>
                   </span>
-                  <Barra valor={t.recebido} max={maxRecebido} className="col-span-2 col-start-2" />
+                  <Barra valor={valor(t)} max={max} cor={ORDEM_TIPO[ordem].cor} className="col-span-3 col-start-2" />
                 </div>
               </CartaoClicavel>
             </li>
           );
         })}
-      </ul>
+      </ol>
     </Panel>
   );
 }

@@ -327,7 +327,7 @@ export function Pessoa({
 const STATUS_CLASS: Record<IndicacaoStatus, string> = {
   Ganho: "border-success-border bg-success-bg text-success-text",
   "Em andamento": "border-info-border bg-info-bg text-info-text",
-  Perdido: "border-border bg-neutral-50 text-neutral-600",
+  Perdido: "border-danger-border bg-danger-bg text-danger-text",
 };
 
 const pill = "inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-semibold";

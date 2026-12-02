@@ -4,17 +4,21 @@
  * Gráficos da tela Indicações, em HTML/SVG (o CRM não usa biblioteca de gráficos).
  * DS §7.4: paleta categórica, sem gradiente, grade discreta (neutral-200), legenda e tooltip
  * sempre presentes, números tabulares. Ganhas = verde (chart-2), em andamento = azul (chart-1),
- * perdidas = neutro — a legenda e o tooltip dizem o nome de cada série (não só a cor).
+ * perdidas = vermelho suave (danger a 45%, para não dominar o gráfico: perdidas são a maior série) — a legenda e o
+ * tooltip dizem o nome de cada série (não só a cor).
  */
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { PontoMensal } from "@/lib/crm/indicacoes/relatorio";
 import { cn } from "@/lib/utils";
 import { mesCurto, money, pct } from "./indicacoes-ui";
 
+/** Cor das perdidas em todos os gráficos e legendas da tela (selo usa o danger cheio). */
+export const COR_PERDIDA = "bg-danger-text/45";
+
 const SERIES = [
   { chave: "ganhas", rotulo: "Ganhas", cor: "bg-chart-2" },
   { chave: "emAndamento", rotulo: "Em andamento", cor: "bg-chart-1" },
-  { chave: "perdidas", rotulo: "Perdidas", cor: "bg-neutral-300" },
+  { chave: "perdidas", rotulo: "Perdidas", cor: COR_PERDIDA },
 ] as const;
 
 export function Legenda({ className }: { className?: string }) {

@@ -157,6 +157,11 @@ export const AJUDA = {
     texto:
       "Comissões pagas no SIOE ligadas aos clientes que esta pessoa indicou, seja quem for que recebeu: ela mesma, outro parceiro ou um colaborador.",
   },
+  ordemPorTipo: {
+    titulo: "Ordem dos tipos",
+    texto:
+      "Honorários: recebidos no SIOE dos contratos ganhos. Indicações: total de negócios indicados. Conversão: ganhas ÷ (ganhas + perdidas); tipo com poucas encerradas pode ter conversão alta com pouco volume (veja 'x de y encerradas').",
+  },
   porTipo: {
     titulo: "Por tipo de indicação",
     texto:
