@@ -3619,6 +3619,127 @@ export type Database = {
         }
         Relationships: []
       }
+      relatorio_indicacoes: {
+        Row: {
+          carga_id: string
+          cliente: string
+          dados: Json
+          data_indicacao: string
+          deal_id: string
+          grupo: string | null
+          indicador_nome: string
+          indicador_tipo: string
+          status: string
+        }
+        Insert: {
+          carga_id: string
+          cliente: string
+          dados: Json
+          data_indicacao: string
+          deal_id: string
+          grupo?: string | null
+          indicador_nome: string
+          indicador_tipo: string
+          status: string
+        }
+        Update: {
+          carga_id?: string
+          cliente?: string
+          dados?: Json
+          data_indicacao?: string
+          deal_id?: string
+          grupo?: string | null
+          indicador_nome?: string
+          indicador_tipo?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "relatorio_indicacoes_carga_id_fkey"
+            columns: ["carga_id"]
+            isOneToOne: false
+            referencedRelation: "relatorio_indicacoes_cargas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      relatorio_indicacoes_cargas: {
+        Row: {
+          carregado_em: string
+          gerado_em: string
+          id: string
+          periodo_fim: string
+          periodo_inicio: string
+          totais: Json
+        }
+        Insert: {
+          carregado_em?: string
+          gerado_em: string
+          id?: string
+          periodo_fim: string
+          periodo_inicio: string
+          totais?: Json
+        }
+        Update: {
+          carregado_em?: string
+          gerado_em?: string
+          id?: string
+          periodo_fim?: string
+          periodo_inicio?: string
+          totais?: Json
+        }
+        Relationships: []
+      }
+      relatorio_repasses: {
+        Row: {
+          carga_id: string
+          cliente: string | null
+          dados: Json
+          data: string | null
+          deal_id: string | null
+          favorecido: string
+          fonte: string
+          id: number
+          situacao: string | null
+          tipo: string | null
+          valor: number
+        }
+        Insert: {
+          carga_id: string
+          cliente?: string | null
+          dados?: Json
+          data?: string | null
+          deal_id?: string | null
+          favorecido: string
+          fonte: string
+          id?: never
+          situacao?: string | null
+          tipo?: string | null
+          valor: number
+        }
+        Update: {
+          carga_id?: string
+          cliente?: string | null
+          dados?: Json
+          data?: string | null
+          deal_id?: string | null
+          favorecido?: string
+          fonte?: string
+          id?: never
+          situacao?: string | null
+          tipo?: string | null
+          valor?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "relatorio_repasses_carga_id_fkey"
+            columns: ["carga_id"]
+            isOneToOne: false
+            referencedRelation: "relatorio_indicacoes_cargas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       scope_import_batches: {
         Row: {
           created_at: string

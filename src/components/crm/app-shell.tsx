@@ -16,6 +16,7 @@ import {
   ChevronsUpDown,
   Crosshair,
   FileText,
+  Handshake,
   LayoutDashboard,
   Layers,
   MessageCircle,
@@ -108,6 +109,12 @@ const mainItems: SidebarItem[] = [
     label: "ICP",
     description: "Perfil de cliente ideal",
     icon: Crosshair,
+  },
+  {
+    href: "/crm/indicacoes",
+    label: "Indicações",
+    description: "Quem indicou, serviços e repasses",
+    icon: Handshake,
   },
 ];
 
@@ -424,7 +431,8 @@ export function AppShell({
               items: mainItems.filter(
                 (item) =>
                   (canViewDueDiligence || item.href !== "/crm/due-diligence") &&
-                  (canAccessIcp || item.href !== "/crm/icp"),
+                  // Indicações tem receita e repasses: mesmo acesso do ICP (admin ou módulo ICP).
+                  (canAccessIcp || (item.href !== "/crm/icp" && item.href !== "/crm/indicacoes")),
               ),
             },
           ]),

@@ -124,6 +124,14 @@ Componentes (`src/components/crm/icp/`): `icp-dashboard.tsx` (abas, Recalcular, 
 
 Regra de negócio: `src/modules/icp/{domain,infrastructure}/` (ver zona abaixo). Switch de liberação: `ModuleAccessSwitch` em `user-management-panel.tsx`.
 
+## Indicações
+
+Rota: `src/app/(crm)/crm/indicacoes/page.tsx` (`CrmPageHeader` + `IndicacoesDashboard`; mesmo acesso do ICP)
+
+Componentes (`src/components/crm/indicacoes/`): `indicacoes-dashboard.tsx` (cartão de contexto com fontes e barra de busca/filtros que valem para a tela toda, KPIs, evolução mensal, por tipo, abas Quem indica / Clientes / Serviços / Repasses / Conferência), `indicacao-drawer.tsx` (detalhe do cliente em drawer lateral), `indicacoes-graficos.tsx` (colunas empilhadas por mês, barra de composição, anel), `indicacoes-ui.tsx` (fontes com logo `FONTES`/`FontesDados` — arquivos em `public/brand/fontes/`, tooltips `Ajuda`/`ComDica`/`Rotulo`, `PessoaAvatar`/`Pessoa`/`TipoIcone`, selos de status, assinatura e instrumento, serviços com ícone da área, pilha de logos, `CartaoClicavel`), `indicacoes-ajuda.ts` (todos os textos dos tooltips). Reaproveita `Panel`, `SegmentedTabs` e `FilterChip` de `icp-primitives.tsx` e `ClientLogo`.
+
+Dados: `src/lib/crm/indicacoes/relatorio.ts` (tipos e somatórios), `carregar-relatorio.ts` (lê `relatorio_indicacoes*`, service role) e `fotos-equipe.ts` (foto de cada pessoa pelo nome).
+
 ## Envio para assinatura e pós-venda (cadastro, Operações Legais, faturamento)
 
 Envio: `src/components/crm/contracts/send-contract-signature-dialog.tsx` (aberto pelo `pipeline-board.tsx`, `lead-detail-stage-advance.tsx` e `D4SignSendSection` em `contrato-document-builder.tsx`). Cadastro: `src/app/(crm)/crm/leads/[id]/client-onboarding/` (`client-onboarding-tab.tsx`, `client-onboarding-form.tsx`, `ops-legais-review-panel.tsx`); modal dos avanços Aguardando Cadastro → Cadastro de Novo Cliente (`step="cadastro"`) e Cadastro de Novo Cliente → Inclusão no Faturamento (`step="faturamento"`): `src/components/crm/client-onboarding-submit-dialog.tsx` (reusa `ClientOnboardingForm` com `inModal` e `sections`; aberto pelo `pipeline-board.tsx` e pelo `lead-detail-stage-advance.tsx`). Conferência com o VIOS no painel de Operações Legais: `src/lib/crm/client-onboarding/vios-pessoas.ts` e as rotas `onboarding/vios` e `onboarding/vios/sync`. Faturamento: `src/app/(crm)/crm/leads/[id]/contract-billing-onboarding-panel.tsx`. Regras: `src/modules/crm/domain/client-onboarding.ts`, `src/modules/crm/domain/stage-transition-rules.ts`, `src/lib/crm/client-onboarding/*`, `src/lib/crm/contract-inclusion/*`, `src/lib/crm/post-signature/*` (não são trabalho visual).
