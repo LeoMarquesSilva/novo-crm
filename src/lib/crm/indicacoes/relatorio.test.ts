@@ -225,6 +225,8 @@ describe("relatório de indicações", () => {
     expect(categoriaDaPendencia("sem cobrança no SIOE com o pós-venda já em Inclusão no fluxo de faturamento")).toBe("Sem cobrança no SIOE");
     expect(categoriaDaPendencia("no RD a venda está perdida, mas já foi para o pós-venda (Inclusão no fluxo de faturamento): contada como ganha")).toBe("Pós-venda");
     expect(categoriaDaPendencia("pós-venda encerrado como perdido no RD (Boas-Vindas ao Cliente): venda desfeita?")).toBe("Pós-venda");
+    expect(categoriaDaPendencia("comissão paga sem pagamento do cliente: R$ 774 em comissões e nenhum pagamento do cliente no período")).toBe("Comissão × pagamento");
+    expect(categoriaDaPendencia("comissão paga acima de 30% do que o cliente pagou: R$ 6.680 para R$ 2.250 pagos no período")).toBe("Comissão × pagamento");
     expect(categoriaDaPendencia("contrato não lido")).toBe("Contrato não achado");
     expect(categoriaDaPendencia("documento escaneado sem texto, conferir à mão: x.pdf")).toBe("Documento escaneado");
     // citam "assinad" mas não são problema de assinatura

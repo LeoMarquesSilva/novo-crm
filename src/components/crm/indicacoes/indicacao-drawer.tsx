@@ -104,9 +104,30 @@ function Conteudo({ row, pessoas }: { row: IndicacaoRelatorio; pessoas: Record<s
 
         {ganho && (
           <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-v2-lg) border border-border bg-border sm:grid-cols-4">
-            <Numero rotulo="Recebido" chave={row.recebido > 0 ? "recebidoContrato" : "semCobrancaSioe"} valor={row.recebido > 0 ? moneyFull(row.recebido) : "Sem cobrança"} destaque={row.recebido > 0} />
-            <Numero rotulo="Vencido em aberto" chave="vencidoAberto" valor={row.abertoVencido > 0 ? moneyFull(row.abertoVencido) : "—"} tom={row.abertoVencido > 0 ? "warning" : undefined} />
-            <Numero rotulo="Repasses pagos" chave="repassesPagosSioe" valor={row.repasses && row.repasses.pago > 0 ? moneyFull(row.repasses.pago) : "—"} />
+            <Numero
+              rotulo="Recebido (contrato)"
+              chave={row.recebido > 0 ? "recebidoContrato" : "semCobrancaSioe"}
+              valor={row.recebido > 0 ? moneyFull(row.recebido) : "Sem cobrança"}
+              destaque={row.recebido > 0}
+              sub={row.recebidoCliente != null ? `Cliente inteiro no período: ${moneyFull(row.recebidoCliente)}` : null}
+            />
+            <Numero
+              rotulo="Vencido em aberto"
+              chave="vencidoAberto"
+              valor={row.abertoVencido > 0 ? moneyFull(row.abertoVencido) : "—"}
+              tom={row.abertoVencido > 0 ? "warning" : undefined}
+              sub={row.abertoVencidoCliente ? `Cliente inteiro: ${moneyFull(row.abertoVencidoCliente)}` : null}
+            />
+            <Numero
+              rotulo="Repasses (contrato)"
+              chave="repassesPagosSioe"
+              valor={row.repasses && row.repasses.pago > 0 ? moneyFull(row.repasses.pago) : "—"}
+              sub={
+                row.repasses?.pagoCliente
+                  ? `Cliente inteiro: ${moneyFull(row.repasses.pagoCliente)}${row.repasses.parteContrato != null ? ` · contrato = ${pct(row.repasses.parteContrato)} do que o cliente pagou` : ""}`
+                  : null
+              }
+            />
             <Numero rotulo="Início da cobrança" chave="inicioCobranca" valor={dataBr(row.inicioCobranca)} />
           </dl>
         )}
@@ -349,7 +370,7 @@ function Conteudo({ row, pessoas }: { row: IndicacaoRelatorio; pessoas: Record<s
   );
 }
 
-function Numero({ rotulo, chave, valor, destaque, tom }: { rotulo: string; chave: ChaveAjuda; valor: string; destaque?: boolean; tom?: "warning" }) {
+function Numero({ rotulo, chave, valor, destaque, tom, sub }: { rotulo: string; chave: ChaveAjuda; valor: string; destaque?: boolean; tom?: "warning"; sub?: string | null }) {
   return (
     <div className="bg-white px-4 py-3">
       <dt className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -357,6 +378,7 @@ function Numero({ rotulo, chave, valor, destaque, tom }: { rotulo: string; chave
         <Ajuda chave={chave} />
       </dt>
       <dd className={cn("mt-1 text-base font-semibold tabular-nums text-foreground", destaque && "text-lg font-bold", tom === "warning" && "text-warning-text")}>{valor}</dd>
+      {sub && <dd className="mt-0.5 text-[11px] leading-4 text-muted-foreground">{sub}</dd>}
     </div>
   );
 }

@@ -26,6 +26,11 @@ export const AJUDA = {
     texto:
       "Quando o relatório foi gerado, lendo RD, SharePoint, D4Sign, SIOE, VIOS, ORQESTRAI e a planilha da Tesouraria (horário de Brasília). Pagos, vencidos e a situação de cada negócio valem para essa data. A tela não se atualiza sozinha.",
   },
+  auditoria: {
+    titulo: "Auditoria dos dados",
+    texto:
+      "A cada carga, uma auditoria automática confere os números da tela contra as fontes antes de publicar. Cálculo: contagens batem com o RD, honorários e comissões batem com o SIOE, cada comissão dividida soma o valor pago, nenhum valor negativo ou repetido. Se alguma dessas falhar, a carga não é publicada. Dados a conferir: diferenças que vêm das próprias fontes (planilha × SIOE, venda sem contrato, venda sem cobrança, pós-venda) e que alguém precisa olhar no sistema de origem.",
+  },
 
   // números do topo
   kpiIndicacoes: {
@@ -49,7 +54,7 @@ export const AJUDA = {
   kpiHonorarios: {
     titulo: "Honorários recebidos",
     texto:
-      "Honorários pagos no SIOE até a data dos dados, só do contrato de cada indicação ganha: cobranças do cliente com o mesmo rateio, ligadas à venda ganha mais recente criada até 45 dias após o 1º vencimento. Contratos anteriores e reembolsos não entram.",
+      "Contrato: pagos no SIOE das cobranças do contrato de cada indicação ganha (contratos anteriores do cliente e reembolsos não entram). Cliente: tudo o que o cliente pagou desde a indicação, pela data do pagamento.",
   },
   kpiVencidoAberto: {
     titulo: "Vencido em aberto",
@@ -59,12 +64,12 @@ export const AJUDA = {
   kpiRepasses: {
     titulo: "Repasses pagos",
     texto:
-      "Comissões pagas no SIOE cuja descrição cita um cliente indicado ganho, com vencimento a partir da indicação (inclui comissão em outra conta; folha e reembolso ficam fora). Cada lançamento conta uma vez, na indicação ganha mais recente do cliente.",
+      "Comissões pagas no SIOE ligadas às indicações ganhas. Contrato: proporcional à parte do contrato no que o cliente pagou. Cliente: todas as do cliente no período. Comissão que cita vários clientes é dividida entre eles.",
   },
   kpiRepassesPercentual: {
     titulo: "Repasse sobre honorários",
     texto:
-      "Repasses pagos ÷ honorários recebidos, das indicações ganhas do filtro. É aproximado: o repasse é ligado pelo nome do cliente; o honorário, pelo contrato da indicação.",
+      "Repasses ÷ honorários, na mesma visão (contrato ou cliente inteiro) e no mesmo período, então os dois lados são comparáveis.",
   },
 
   // filtros
@@ -97,6 +102,11 @@ export const AJUDA = {
   filtroPendencia: {
     titulo: "Só com algo a conferir",
     texto: "Mostra só as indicações com pelo menos um ponto na Conferência (contrato não achado, rateio divergente, assinatura não confirmada…).",
+  },
+  modoValores: {
+    titulo: "Valores: contrato ou cliente",
+    texto:
+      "Contrato: honorários do contrato da indicação e o repasse proporcional à parte dele no que o cliente pagou. Cliente: tudo o que o cliente pagou e todas as comissões dele no mesmo período, desde a indicação.",
   },
   filtroIndicador: {
     titulo: "Quem indicou",
@@ -155,7 +165,7 @@ export const AJUDA = {
   colRepasses: {
     titulo: "Repasses",
     texto:
-      "Comissões pagas no SIOE ligadas aos clientes que esta pessoa indicou, seja quem for que recebeu: ela mesma, outro parceiro ou um colaborador.",
+      "Comissões ligadas aos clientes que esta pessoa indicou, seja quem for que recebeu. Contrato: proporcional ao contrato; Cliente: todas as do cliente no período (veja o seletor Valores).",
   },
   ordemPorTipo: {
     titulo: "Ordem dos tipos",
@@ -257,7 +267,7 @@ export const AJUDA = {
   repassesPagosSioe: {
     titulo: "Pagos no SIOE",
     texto:
-      "Comissões com situação PAGO no SIOE cuja descrição cita este cliente, com vencimento a partir da data da indicação (inclui as lançadas em outra conta). Cliente com duas indicações ganhas: cada lançamento fica com a mais recente. 'A pagar' = ABERTO.",
+      "Comissões PAGAS no SIOE que citam este cliente na janela da indicação (comissão de vários clientes já dividida). Contrato: a parte proporcional ao contrato; Cliente: todas. A pagar = ABERTO.",
   },
   captadorPlanilha: {
     titulo: "Captador (Tesouraria)",
@@ -556,6 +566,11 @@ export const AJUDA_PENDENCIA: Record<string, Dica> = {
   "Contrato não achado": {
     titulo: "Contrato não achado",
     texto: "Nenhum contrato, aditivo, proposta assinada ou recibo do cliente nas pastas do SharePoint, pasta que não abriu, ou contrato ainda não lido.",
+  },
+  "Comissão × pagamento": {
+    titulo: "Comissão × pagamento do cliente",
+    texto:
+      "Comissões pagas sem nenhum pagamento do cliente no mesmo período, ou acima de 30% do que ele pagou (pela data do pagamento). Pode ser cliente inadimplente, comissão adiantada ou comissão de outro cliente com nome parecido.",
   },
   "Sem cobrança no SIOE": {
     titulo: "Sem cobrança no SIOE",

@@ -33,13 +33,13 @@ const normalizaNome = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/g
 const FORA_DO_QUADRO: PessoaTela = { foto: null, colaborador: false, nomeCompleto: null, ativo: false, desligadoEm: null };
 const doQuadro = (p: PessoaEquipe): PessoaTela => ({ foto: p.foto, colaborador: true, nomeCompleto: p.nome, ativo: p.ativo, desligadoEm: p.desligadoEm });
 
-type DadosRepasse = { indicador?: string | null; grupo?: string | null; percentual?: number | null; conta?: string | null; possivelDobro?: boolean; motivo?: MotivoRepasse | null } | null;
+type DadosRepasse = { indicador?: string | null; grupo?: string | null; percentual?: number | null; conta?: string | null; possivelDobro?: boolean; motivo?: MotivoRepasse | null; parte?: RepasseRelatorio["parte"] } | null;
 
 export async function carregarRelatorioIndicacoes(): Promise<RelatorioIndicacoes | null> {
   const supabase = createSupabaseAdminClient();
   const { data: carga, error } = await supabase
     .from("relatorio_indicacoes_cargas")
-    .select("id, gerado_em, carregado_em, periodo_inicio, periodo_fim")
+    .select("id, gerado_em, carregado_em, periodo_inicio, periodo_fim, auditoria")
     .order("carregado_em", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -86,6 +86,7 @@ export async function carregarRelatorioIndicacoes(): Promise<RelatorioIndicacoes
       conta: daPlanilha ? null : (extra?.conta ?? null),
       possivelDobro: !daPlanilha && Boolean(extra?.possivelDobro),
       motivo: daPlanilha ? null : (extra?.motivo ?? null),
+      parte: daPlanilha ? null : (extra?.parte ?? null),
     };
   });
 
@@ -188,6 +189,7 @@ export async function carregarRelatorioIndicacoes(): Promise<RelatorioIndicacoes
       carregadoEm: carga.carregado_em,
       periodoInicio: carga.periodo_inicio,
       periodoFim: carga.periodo_fim,
+      auditoria: (carga.auditoria as unknown as RelatorioIndicacoes["carga"]["auditoria"]) ?? null,
     },
     indicacoes,
     repasses: repassesTela,

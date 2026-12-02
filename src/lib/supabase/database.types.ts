@@ -3665,6 +3665,7 @@ export type Database = {
       }
       relatorio_indicacoes_cargas: {
         Row: {
+          auditoria: Json | null
           carregado_em: string
           gerado_em: string
           id: string
@@ -3673,6 +3674,7 @@ export type Database = {
           totais: Json
         }
         Insert: {
+          auditoria?: Json | null
           carregado_em?: string
           gerado_em: string
           id?: string
@@ -3681,6 +3683,7 @@ export type Database = {
           totais?: Json
         }
         Update: {
+          auditoria?: Json | null
           carregado_em?: string
           gerado_em?: string
           id?: string

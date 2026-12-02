@@ -55,13 +55,26 @@ export type IndicacaoRelatorio = {
   rateioRd: string | null;
   inicioCobranca: string | null;
   modalidade: string | null;
+  /** Honorários pagos das cobranças do CONTRATO desta indicação (desde a indicação). */
   recebido: number;
   abertoVencido: number;
+  /**
+   * Tudo o que o CLIENTE (grupo) pagou na janela da indicação, pela data do pagamento: do início dela até a próxima
+   * venda ganha do mesmo cliente. Mesma janela das comissões; é a base para comparar com `repasses.pagoCliente`.
+   */
+  recebidoCliente?: number;
+  abertoVencidoCliente?: number;
   recebidoPorArea: { area: string; valor: number }[];
   pastasVios: { area: string; n: number }[];
   repasses: {
+    /** Repasse do CONTRATO: comissões do cliente × (recebido ÷ recebidoCliente), comparável a `recebido`. */
     pago: number;
     aberto: number;
+    /** Comissões do SIOE que citam o cliente na janela da indicação (comissão de vários clientes já dividida). */
+    pagoCliente?: number;
+    abertoCliente?: number;
+    /** Parte do contrato no que o cliente pagou na janela (0 a 1). */
+    parteContrato?: number | null;
     termoPendente: boolean;
     favorecidos: RepasseFavorecido[];
     captadores: RepasseCaptador[];
@@ -96,6 +109,19 @@ export type RepasseRelatorio = {
   possivelDobro: boolean;
   /** Só SIOE: ligada a indicação ganha ou o motivo de não estar (null na planilha e em cargas antigas). */
   motivo: MotivoRepasse | null;
+  /** Parte de uma comissão que citava vários clientes (dividida pelo valor da descrição ou pelo que cada um pagou). */
+  parte?: { n: number; de: number; valorTotal: number; criterio: string } | null;
+};
+
+/** Uma checagem da auditoria automática da carga (relatorio-indicacoes/audita.cjs). */
+export type ChecagemAuditoria = {
+  grupo: string;
+  nome: string;
+  ok: boolean;
+  /** Checagem de cálculo: se falhar, a carga nem é publicada. As outras apontam dados a conferir nas fontes. */
+  critica: boolean;
+  detalhe: string;
+  exemplos: string[];
 };
 
 export type CargaRelatorio = {
@@ -103,6 +129,8 @@ export type CargaRelatorio = {
   carregadoEm: string;
   periodoInicio: string;
   periodoFim: string;
+  /** null em cargas publicadas antes da auditoria. */
+  auditoria: { geradoEm: string; checks: ChecagemAuditoria[] } | null;
 };
 
 /** Foto de cada pessoa citada na tela (quem indicou, captador, quem recebeu comissão), pelo nome exibido. */
@@ -640,6 +668,7 @@ export const CATEGORIAS_PENDENCIA = [
   "Assinatura",
   "Contrato não achado",
   "Sem cobrança no SIOE",
+  "Comissão × pagamento",
   "Pós-venda",
   "Objeto RD × contrato",
   "Contrato × SIOE",
@@ -659,6 +688,7 @@ export function categoriaDaPendencia(texto: string): CategoriaPendencia {
   if (/não lido|nenhum contrato|não encontrada|sharepoint:/.test(t)) return "Contrato não achado";
   if (/link do rd|rd sem link|pasta geral|outro cliente/.test(t)) return "Link do RD";
   if (/sem cobrança no sioe/.test(t)) return "Sem cobrança no SIOE";
+  if (/^comissão paga/.test(t)) return "Comissão × pagamento";
   if (/pós-venda/.test(t)) return "Pós-venda";
   if (/objeto rd × contrato/.test(t)) return "Objeto RD × contrato";
   if (/contrato × sioe/.test(t)) return "Contrato × SIOE";

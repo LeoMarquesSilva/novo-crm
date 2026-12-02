@@ -7,7 +7,7 @@
  * Todo número, coluna e selo tem explicação no hover (textos em `indicacoes-ajuda.ts`).
  */
 import { useEffect, useId, useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, Banknote, CalendarRange, Database, FilterX, HandCoins, Handshake, Search, Trophy, TriangleAlert, UsersRound, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Banknote, CalendarRange, ChevronDown, CircleCheck, CircleX, Database, FilterX, HandCoins, Handshake, Search, ShieldCheck, Trophy, TriangleAlert, UsersRound, X } from "lucide-react";
 import { ClientLogo } from "@/components/crm/client-logo";
 import { CrmSelectContent, CrmSelectItem, CrmSelectValue } from "@/components/crm/crm-select";
 import { Panel, SegmentedTabs, focusRing } from "@/components/crm/icp/icp-primitives";
@@ -33,6 +33,7 @@ import {
   resumoPorTipo,
   serieMensal,
   type CategoriaPendencia,
+  type ChecagemAuditoria,
   type ClienteDoRepasse,
   type IndicacaoRelatorio,
   type IndicacaoStatus,
@@ -152,15 +153,36 @@ function opcoesDosFiltros(todas: IndicacaoRelatorio[], f: Filtros) {
   return { tipos, areas, situacoes, assinaturas, pendencias };
 }
 
+/* ------------------------------------------------------------- contrato × cliente */
+
+type ModoValores = "contrato" | "cliente";
+
+/** Honorários e repasses do cliente inteiro na janela da indicação (cargas antigas sem esses campos ficam como estão). */
+function valoresDoCliente(r: IndicacaoRelatorio): IndicacaoRelatorio {
+  if (r.status !== "Ganho" || r.recebidoCliente == null) return r;
+  return {
+    ...r,
+    recebido: r.recebidoCliente,
+    abertoVencido: r.abertoVencidoCliente ?? r.abertoVencido,
+    repasses: r.repasses ? { ...r.repasses, pago: r.repasses.pagoCliente ?? r.repasses.pago, aberto: r.repasses.abertoCliente ?? r.repasses.aberto } : r.repasses,
+  };
+}
+
 /* ---------------------------------------------------------------------- tela */
 
 export function IndicacoesDashboard({ relatorio, error }: { relatorio: RelatorioIndicacoes | null; error: string | null }): JSX.Element {
   const [aba, setAba] = useState<Aba>("indicadores");
   const [filtros, setFiltros] = useState<Filtros>(SEM_FILTRO);
   const [detalhe, setDetalhe] = useState<IndicacaoRelatorio | null>(null);
+  const [modo, setModo] = useState<ModoValores>("contrato");
   const muda = <K extends keyof Filtros>(k: K, v: Filtros[K]) => setFiltros((f) => ({ ...f, [k]: v }));
 
-  const todas = useMemo(() => relatorio?.indicacoes ?? [], [relatorio]);
+  // "Cliente inteiro" troca honorários e repasses das ganhas pelos do cliente no período; o resto da tela não muda.
+  const todas = useMemo(() => {
+    const lista = relatorio?.indicacoes ?? [];
+    return modo === "cliente" ? lista.map(valoresDoCliente) : lista;
+  }, [relatorio, modo]);
+  const originais = useMemo(() => new Map((relatorio?.indicacoes ?? []).map((r) => [r.dealId, r])), [relatorio]);
   const pessoas = useMemo(() => relatorio?.pessoas ?? {}, [relatorio]);
   const anos = useMemo(() => [...new Set(todas.map((r) => anoDe(r.dataIndicacao)))].sort(), [todas]);
   const base = useMemo(() => aplicaFiltros(todas, filtros), [todas, filtros]);
@@ -205,6 +227,7 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
                 Dados de <span className="tabular-nums text-foreground">{new Date(relatorio.carga.geradoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: BR_TIMEZONE })}</span>
                 <Ajuda chave="atualizadoEm" />
               </span>
+              {relatorio.carga.auditoria && <SeloAuditoria auditoria={relatorio.carga.auditoria} onAbrir={() => setAba("conferencia")} />}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
@@ -216,11 +239,24 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
 
           {/* Busca e filtros: valem para a tela inteira */}
           <div className="flex flex-col gap-3 px-4 py-3">
-            <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+            <div className="flex flex-col gap-3 xl:flex-row xl:flex-wrap xl:items-center">
               <BuscaGlobal valor={filtros.busca} onChange={(v) => muda("busca", v)} todas={todas} pessoas={pessoas} onIndicador={abrirIndicador} onCliente={setDetalhe} />
               <div className="flex items-center gap-1.5">
                 <SegmentedTabs label="Ano da indicação" value={filtros.ano} onChange={(v) => muda("ano", v)} options={[{ key: "todos", label: "24 meses" }, ...anos.map((a) => ({ key: a, label: a }))]} />
                 <Ajuda chave="filtroAno" />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">Valores</span>
+                <SegmentedTabs<ModoValores>
+                  label="Honorários e repasses de"
+                  value={modo}
+                  onChange={setModo}
+                  options={[
+                    { key: "contrato", label: "Contrato da indicação" },
+                    { key: "cliente", label: "Cliente inteiro" },
+                  ]}
+                />
+                <Ajuda chave="modoValores" />
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -274,12 +310,12 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
               <strong className="font-semibold text-foreground">{pct(geral.conversao)}</strong> de conversão <Ajuda chave="kpiConversao" />
             </p>
           </Kpi>
-          <Kpi icone={Banknote} rotulo="Honorários recebidos" chave="kpiHonorarios" valor={money(geral.recebido)}>
+          <Kpi icone={Banknote} rotulo={modo === "cliente" ? "Pago pelos clientes" : "Honorários recebidos"} chave="kpiHonorarios" valor={money(geral.recebido)}>
             <p className="flex items-center gap-1 text-xs text-muted-foreground">
               <span className={cn(geral.abertoVencido > 0 && "font-semibold text-warning-text")}>{money(geral.abertoVencido)}</span> vencidos em aberto <Ajuda chave="kpiVencidoAberto" />
             </p>
           </Kpi>
-          <Kpi icone={HandCoins} rotulo="Repasses pagos" chave="kpiRepasses" valor={money(geral.repassesPagos)}>
+          <Kpi icone={HandCoins} rotulo={modo === "cliente" ? "Repasses pagos (cliente)" : "Repasses pagos (contrato)"} chave="kpiRepasses" valor={money(geral.repassesPagos)}>
             <Barra valor={geral.repassesPagos} max={geral.recebido} cor="bg-chart-3" />
             <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
               <strong className="font-semibold text-foreground">{pct(geral.recebido > 0 ? geral.repassesPagos / geral.recebido : null, 1)}</strong> dos honorários recebidos <Ajuda chave="kpiRepassesPercentual" />
@@ -324,11 +360,11 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
             <AbaRepasses relatorio={relatorio} rows={base} filtrado={filtrado} pessoas={pessoas} onAbrir={(dealId) => setDetalhe(todas.find((r) => r.dealId === dealId) ?? null)} />
           </TabsContent>
           <TabsContent value="conferencia">
-            <AbaConferencia rows={base} pessoas={pessoas} onAbrir={setDetalhe} />
+            <AbaConferencia rows={base} pessoas={pessoas} onAbrir={setDetalhe} auditoria={relatorio.carga.auditoria} />
           </TabsContent>
         </Tabs>
       </div>
-      <IndicacaoDrawer row={detalhe} pessoas={pessoas} onClose={() => setDetalhe(null)} />
+      <IndicacaoDrawer row={detalhe ? (originais.get(detalhe.dealId) ?? detalhe) : null} pessoas={pessoas} onClose={() => setDetalhe(null)} />
     </TooltipProvider>
   );
 }
@@ -1482,7 +1518,99 @@ function Origem({ rotulo, chave, valor, children }: { rotulo: string; chave: Cha
 
 /* ------------------------------------------------------------------ Conferência */
 
-function AbaConferencia({ rows, pessoas, onAbrir }: { rows: IndicacaoRelatorio[]; pessoas: Record<string, PessoaTela>; onAbrir: (row: IndicacaoRelatorio) => void }) {
+type Auditoria = NonNullable<RelatorioIndicacoes["carga"]["auditoria"]>;
+
+const resumoAuditoria = (a: Auditoria) => {
+  const calculo = a.checks.filter((c) => c.critica);
+  return {
+    erros: calculo.filter((c) => !c.ok).length,
+    conferir: a.checks.filter((c) => !c.critica && !c.ok).length,
+    calculoOk: calculo.filter((c) => c.ok).length,
+    calculoTotal: calculo.length,
+  };
+};
+
+/** Selo no topo da tela: resultado da auditoria da carga; leva à aba Conferência. */
+function SeloAuditoria({ auditoria, onAbrir }: { auditoria: Auditoria; onAbrir: () => void }) {
+  const r = resumoAuditoria(auditoria);
+  const tom = r.erros > 0 ? "border-danger-border bg-danger-bg text-danger-text" : r.conferir > 0 ? "border-warning-border bg-warning-bg text-warning-text" : "border-success-border bg-success-bg text-success-text";
+  return (
+    <span className="inline-flex items-center gap-1">
+      <button type="button" onClick={onAbrir} className={cn("inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-opacity hover:opacity-80", tom, focusRing)}>
+        <ShieldCheck className="size-3.5" aria-hidden />
+        Auditoria: {r.erros > 0 ? `${plural(r.erros, "erro", "erros")} de cálculo` : "cálculo ok"}
+        {r.conferir > 0 && ` · ${r.conferir} para conferir`}
+      </button>
+      <Ajuda chave="auditoria" />
+    </span>
+  );
+}
+
+/** Painel da auditoria: o que pede atenção aberto, com exemplos; o que passou fica recolhido. */
+function PainelAuditoria({ auditoria }: { auditoria: Auditoria }) {
+  const [verOk, setVerOk] = useState(false);
+  const r = resumoAuditoria(auditoria);
+  const atencao = auditoria.checks.filter((c) => !c.ok).sort((a, b) => Number(b.critica) - Number(a.critica));
+  const ok = auditoria.checks.filter((c) => c.ok);
+  const linha = (c: ChecagemAuditoria) => {
+    const Icone = c.ok ? CircleCheck : c.critica ? CircleX : TriangleAlert;
+    const cor = c.ok ? "text-success-text" : c.critica ? "text-danger-text" : "text-warning-text";
+    return (
+      <li key={`${c.grupo}-${c.nome}`} className="flex items-start gap-2.5 py-2.5">
+        <Icone className={cn("mt-0.5 size-4 shrink-0", cor)} aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-medium text-foreground">
+            {c.nome} <span className="font-normal text-muted-foreground">· {c.grupo}</span>
+          </p>
+          <p className="text-xs leading-5 text-muted-foreground">{c.detalhe}</p>
+          {c.exemplos.length > 0 && !c.ok && (
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {c.exemplos.map((e) => (
+                <li key={e} title={e} className="max-w-full truncate rounded-(--radius-v2-sm) bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700">
+                  {e}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </li>
+    );
+  };
+  return (
+    <Panel
+      title="Auditoria dos dados"
+      description={`Rodada automaticamente antes de publicar a carga (${new Date(auditoria.geradoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: BR_TIMEZONE })}). Erro de cálculo trava a publicação; os demais pontos são dados a conferir nas fontes.`}
+      info={AJUDA.auditoria.texto}
+    >
+      <div className="mb-3 grid gap-3 sm:grid-cols-2">
+        <div className={cn("flex items-center gap-3 rounded-(--radius-v2-lg) border px-3.5 py-3", r.erros > 0 ? "border-danger-border bg-danger-bg" : "border-success-border bg-success-bg")}>
+          {r.erros > 0 ? <CircleX className="size-5 text-danger-text" aria-hidden /> : <CircleCheck className="size-5 text-success-text" aria-hidden />}
+          <span>
+            <span className={cn("block text-sm font-semibold", r.erros > 0 ? "text-danger-text" : "text-success-text")}>
+              Cálculo: {r.calculoOk} de {r.calculoTotal} ok
+            </span>
+            <span className="block text-xs text-muted-foreground">Contagens × RD, dinheiro × SIOE, divisão de comissões, valores válidos</span>
+          </span>
+        </div>
+        <div className={cn("flex items-center gap-3 rounded-(--radius-v2-lg) border px-3.5 py-3", r.conferir > 0 ? "border-warning-border bg-warning-bg" : "border-success-border bg-success-bg")}>
+          {r.conferir > 0 ? <TriangleAlert className="size-5 text-warning-text" aria-hidden /> : <CircleCheck className="size-5 text-success-text" aria-hidden />}
+          <span>
+            <span className={cn("block text-sm font-semibold", r.conferir > 0 ? "text-warning-text" : "text-success-text")}>{r.conferir > 0 ? plural(r.conferir, "ponto para conferir", "pontos para conferir") : "Nada para conferir"}</span>
+            <span className="block text-xs text-muted-foreground">Planilha × SIOE, nomes, contratos, pós-venda, cobrança</span>
+          </span>
+        </div>
+      </div>
+      {atencao.length > 0 && <ul className="divide-y divide-border border-t border-border">{atencao.map(linha)}</ul>}
+      <button type="button" onClick={() => setVerOk((v) => !v)} className={cn("mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-interactive-700 hover:underline", focusRing)}>
+        <ChevronDown className={cn("size-3.5 transition-transform", verOk && "rotate-180")} aria-hidden />
+        {verOk ? "Esconder as checagens ok" : `Ver as ${ok.length} checagens ok`}
+      </button>
+      {verOk && <ul className="mt-1 divide-y divide-border border-t border-border">{ok.map(linha)}</ul>}
+    </Panel>
+  );
+}
+
+function AbaConferencia({ rows, pessoas, onAbrir, auditoria }: { rows: IndicacaoRelatorio[]; pessoas: Record<string, PessoaTela>; onAbrir: (row: IndicacaoRelatorio) => void; auditoria: Auditoria | null }) {
   const [categoria, setCategoria] = useState<CategoriaPendencia | null>(null);
   const ganhas = rows.filter((r) => r.status === "Ganho" && r.pendencias.length > 0);
   const contagem = new Map<CategoriaPendencia, number>();
@@ -1491,6 +1619,7 @@ function AbaConferencia({ rows, pessoas, onAbrir }: { rows: IndicacaoRelatorio[]
 
   return (
     <div className="space-y-4">
+      {auditoria && <PainelAuditoria auditoria={auditoria} />}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {CATEGORIAS_PENDENCIA.filter((c) => contagem.has(c)).map((c) => {
           const ativo = categoria === c;
