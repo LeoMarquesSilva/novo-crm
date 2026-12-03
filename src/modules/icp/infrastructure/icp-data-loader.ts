@@ -7,6 +7,7 @@ import {
   type IcpData,
   type IcpDemographicRow,
   type IcpGroupProfile,
+  type IcpGroupServices,
   type IcpHoursRow,
   type IcpNpsTheme,
   type IcpProcessRow,
@@ -21,8 +22,9 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
  * - SIOE (espelho do VIOS): receita, inadimplência, custo de pessoal, processos,
  *   pessoas e timesheet;
  * - ORQESTRAI (marketing, ao vivo): NPS, público do LinkedIn, GA4 e WhatsApp;
- * - CRM: cadastro da Receita (icp_cnpj_cadastro) e perfis do LinkedIn
- *   (icp_group_profiles), com os logos no bucket icp-logos.
+ * - CRM: cadastro da Receita (icp_cnpj_cadastro), perfis do LinkedIn
+ *   (icp_group_profiles), com os logos no bucket icp-logos, e serviços contratados
+ *   lidos dos contratos no SharePoint (icp_group_services).
  */
 export const ICP_CACHE_TAG = "icp";
 
@@ -126,6 +128,55 @@ function toProfile(r: ProfileRow): IcpGroupProfile {
     confidence: CONFIDENCES.has(r.match_confidence ?? "")
       ? (r.match_confidence as IcpGroupProfile["confidence"])
       : null,
+  };
+}
+
+type ServicesRow = {
+  grupo: string;
+  status: string;
+  servicos: unknown;
+  contratos: unknown;
+  pastas: unknown;
+  resumo: string | null;
+  pendencia: string | null;
+  lido_em: string | null;
+};
+
+const SERVICE_STATUSES = new Set(["lido", "sem_contrato", "sem_pasta"]);
+const NATURES = new Set(["Contencioso", "Consultivo", "Contencioso + Consultivo"]);
+const asArray = (v: unknown): Record<string, unknown>[] =>
+  Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object") : [];
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/** Linha de icp_group_services (gravada pelo pipeline local icp-servicos) no formato do cálculo. */
+function toServices(r: ServicesRow): IcpGroupServices | null {
+  if (!SERVICE_STATUSES.has(r.status)) return null;
+  return {
+    grupo: r.grupo,
+    status: r.status as IcpGroupServices["status"],
+    services: asArray(r.servicos).flatMap((s) => {
+      const area = str(s.area), nature = str(s.natureza), description = str(s.descricao);
+      if (!area || !nature || !NATURES.has(nature) || !description) return [];
+      return [{
+        area,
+        nature: nature as IcpGroupServices["services"][number]["nature"],
+        description,
+        since: str(s.desde),
+        status: s.situacao === "encerrado" ? ("encerrado" as const) : ("vigente" as const),
+        document: str(s.documento),
+      }];
+    }),
+    contracts: asArray(r.contratos).map((c) => ({
+      name: str(c.nome) ?? "documento",
+      type: str(c.tipo) ?? "Contrato",
+      date: str(c.data),
+      signed: c.assinado === true,
+      url: str(c.url),
+    })),
+    folders: asArray(r.pastas).flatMap((p) => (str(p.nome) && str(p.url) ? [{ name: str(p.nome)!, url: str(p.url)! }] : [])),
+    summary: r.resumo,
+    pending: r.pendencia,
+    readAt: r.lido_em,
   };
 }
 
@@ -342,6 +393,7 @@ async function loadIcpData(): Promise<IcpData> {
     marketing,
     cnpjRecords,
     profileRows,
+    servicesRows,
   ] = await Promise.all([
     fetchAll<{ cliente_norm: string; grupo_cliente: string | null }>((from, to) =>
       sioe.from("receita_grupo_por_nome_cliente").select("cliente_norm, grupo_cliente").range(from, to)
@@ -421,6 +473,13 @@ async function loadIcpData(): Promise<IcpData> {
         .select(
           "grupo, status, match_confidence, linkedin_url, linkedin_name, employee_range, employee_min, linkedin_members, website, logo_path, updated_at"
         )
+        .order("grupo")
+        .range(from, to)
+    ),
+    fetchAll<ServicesRow>((from, to) =>
+      crm
+        .from("icp_group_services")
+        .select("grupo, status, servicos, contratos, pastas, resumo, pendencia, lido_em")
         .order("grupo")
         .range(from, to)
     ),
@@ -521,6 +580,7 @@ async function loadIcpData(): Promise<IcpData> {
       .filter((w) => !w.is_group)
       .map((w) => ({ leadSource: w.lead_source, pipelineStage: w.pipeline_stage })),
     profiles: profileRows.map(toProfile),
+    services: servicesRows.flatMap((r) => toServices(r) ?? []),
   });
   return { ...data, marketingAvailable: orq != null };
 }

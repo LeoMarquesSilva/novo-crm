@@ -21,6 +21,7 @@ import { monthLabel } from "./icp-format";
 import { InadimplenciaTab } from "./icp-inadimplencia-tab";
 import { MarketingTab } from "./icp-marketing-tab";
 import { ResumoTab } from "./icp-resumo-tab";
+import { ServicosTab } from "./icp-servicos-tab";
 
 export const ICP_REFRESH_ENDPOINT = "/api/crm/icp/refresh";
 
@@ -127,6 +128,9 @@ export function IcpDashboard({ data, error }: { data: IcpData | null; error: str
         </TabsContent>
         <TabsContent value="clientes">
           <ClientesTab data={data} />
+        </TabsContent>
+        <TabsContent value="servicos">
+          <ServicosTab data={data} />
         </TabsContent>
         <TabsContent value="inadimplencia">
           <InadimplenciaTab data={data} />

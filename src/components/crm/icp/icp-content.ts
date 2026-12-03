@@ -12,12 +12,13 @@ import type {
   IcpTierKey,
 } from "@/modules/icp/domain/compute";
 
-export type IcpTabKey = "resumo" | "carteira" | "clientes" | "inadimplencia" | "marketing" | "comercial";
+export type IcpTabKey = "resumo" | "carteira" | "clientes" | "servicos" | "inadimplencia" | "marketing" | "comercial";
 
 export const ICP_TABS: { key: IcpTabKey; label: string }[] = [
   { key: "resumo", label: "Resumo" },
   { key: "carteira", label: "Carteira" },
   { key: "clientes", label: "Clientes" },
+  { key: "servicos", label: "Serviços" },
   { key: "inadimplencia", label: "Inadimplência" },
   { key: "marketing", label: "Marketing" },
   { key: "comercial", label: "Pauta comercial" },
@@ -25,7 +26,7 @@ export const ICP_TABS: { key: IcpTabKey; label: string }[] = [
 
 /* ------------------------------------------------------------- Fontes de dados */
 
-export type SourceSystem = "vios" | "rf" | "orq" | "li";
+export type SourceSystem = "vios" | "rf" | "orq" | "li" | "sp";
 
 export type Source = { system: SourceSystem; detail: string };
 
@@ -39,6 +40,7 @@ export const SOURCE_SYSTEM: Record<SourceSystem, { label: string; className: str
   orq: { label: "ORQESTRAI", className: "border-success-border bg-success-bg text-success-text" },
   rf: { label: "Receita Federal", className: "border-info-border bg-info-bg text-info-text" },
   li: { label: "LinkedIn", className: "border-neutral-200 bg-neutral-100 text-neutral-700" },
+  sp: { label: "SharePoint", className: "border-interactive-300 bg-interactive-100 text-interactive-800" },
 };
 
 /** Fontes usadas em cada bloco da tela. */
@@ -61,6 +63,7 @@ export const SRC = {
   ga4: { system: "orq", detail: "Analytics (GA4) · sessões por cidade" },
   whatsapp: { system: "orq", detail: "WhatsApp · origem e etapa das conversas" },
   planoContas: { system: "vios", detail: "financeiro · plano de contas dos honorários pagos" },
+  contratos: { system: "sp", detail: "3. CLIENTES · contratos, aditivos, distratos e propostas assinadas de cada grupo" },
 } satisfies Record<string, Source>;
 
 /* ---------------------------------------------------------------- Textos de ajuda */
@@ -100,6 +103,14 @@ export const INFO = {
     "Conta: (receita − custo de entrega) ÷ receita. Receita: honorários pagos em 12 meses (financeiro do VIOS). Custo de entrega: horas lançadas para o cliente (timesheet do VIOS) × custo da hora da área. Não desconta sócios, estrutura e despesas gerais. Cliente sem horas lançadas fica sem margem. Abaixo de 30% fica em âmbar.",
   segmento: "Macrossetor do CNAE principal da empresa de referência do grupo, no cadastro da Receita Federal.",
   receitaArea: "Honorários pagos em 12 meses, separados pelo departamento que emitiu a cobrança.",
+  servicos:
+    "O que os contratos de cada grupo cobrem, lidos na pasta do cliente no SharePoint (3. CLIENTES): contrato, aditivos, alterações, distratos e propostas assinadas. Cada serviço tem a área (as mesmas do ICP) e a natureza: contencioso (processos), consultivo (orientação, contratos, pareceres) ou os dois. Serviço encerrado (distrato, rescisão ou contrato que substituiu) não entra na contagem. Grupo sem pasta achada ou sem contrato legível aparece na cobertura, não nas áreas.",
+  servicosPagoArea:
+    "Honorários que o grupo pagou nessa área em 12 meses, pelo departamento que faturou no financeiro do VIOS. Zero num serviço vigente pode ser êxito ainda não recebido, serviço parado ou cobrança lançada em outro departamento.",
+  servicosFatura:
+    "Dos grupos cujo contrato cobre a área, quantos pagaram honorário nela em 12 meses (departamento que faturou, no financeiro do VIOS). Contrato sem faturamento pode ser serviço só de êxito, parado ou cobrado em outro departamento.",
+  servicosSemContrato:
+    "Grupos com contrato lido que pagaram honorário na área em 12 meses, mas cujo contrato lido não cita essa área. Pode ser aditivo que não está na pasta, serviço avulso ou cobrança lançada no departamento errado.",
   amplitude: "Receita mediana de 12 meses dos grupos, separados pelo número de áreas que faturaram para eles.",
   entrada:
     "Área do primeiro processo cadastrado para o grupo no VIOS. Mostra a ordem de cadastro, não necessariamente a primeira contratação.",

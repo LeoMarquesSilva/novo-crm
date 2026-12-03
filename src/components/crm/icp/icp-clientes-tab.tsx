@@ -20,6 +20,7 @@ import { sortedPlans } from "@/modules/icp/domain/plano-contas";
 import { PlanDot } from "./icp-plano-contas";
 import { downloadClientsCsv } from "./icp-clients-csv";
 import { INFO, SRC, TIER_TONE } from "./icp-content";
+import { GroupServicesDetail } from "./icp-servicos-panel";
 import { employeeRangeText, entryAreaLabel, formatCnpj, formatDate, groupName, money, noSectorLabel } from "./icp-format";
 import {
   CompanyLogo,
@@ -105,7 +106,7 @@ export function ClientesTab({ data }: { data: IcpData }) {
       icon={Building2}
       title="Grupos de clientes"
       description="Use os grupos A e B como modelo de prospecção e como cases. Clique num grupo para ver os detalhes."
-      sources={[SRC.honorarios, SRC.departamento, SRC.processos, SRC.pessoas, SRC.atraso, SRC.cnae, SRC.sede, SRC.socios, SRC.colaboradores]}
+      sources={[SRC.honorarios, SRC.departamento, SRC.processos, SRC.pessoas, SRC.atraso, SRC.cnae, SRC.sede, SRC.socios, SRC.colaboradores, SRC.contratos]}
     >
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <div className="relative w-full max-w-xs">
@@ -473,6 +474,8 @@ function GroupDetail({ group: g }: { group: IcpGroupRow }) {
           </div>
         </dl>
       </DetailBlock>
+
+      <GroupServicesDetail group={g} className="md:col-span-2 xl:col-span-4" />
     </div>
   );
 }

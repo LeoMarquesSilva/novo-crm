@@ -64,6 +64,61 @@ test("na aba Clientes, lista os grupos A e B por padrão e abre o detalhe do gru
   expect(screen.getByRole("button", { name: "Gama" })).toBeInTheDocument();
 });
 
+test("na aba Serviços, a planilha filtra por indicador, área e busca e abre o painel do grupo", async () => {
+  const user = userEvent.setup();
+  render(<IcpDashboard data={icpFixtureData()} error={null} />);
+  await user.click(screen.getByRole("tab", { name: "Serviços" }));
+
+  // Fixture: só o Alfa tem contrato lido (R$ 250 mil de R$ 388 mil); o Beta não teve a pasta achada; Gama e Delta não foram procurados.
+  const kpis = screen.getByRole("region", { name: "Indicadores dos serviços contratados" });
+  const lido = within(kpis).getByRole("button", { name: /^Contrato lido/ });
+  expect(lido).toHaveTextContent("1 de 4 grupos");
+  expect(lido).toHaveTextContent("64% da receita de 12 meses");
+
+  const table = screen.getByRole("table", { name: "Serviços contratados" });
+  const bodyRows = () => within(table).getAllByRole("row").slice(1);
+  // vigentes do Alfa (Insolvência e Trabalhista) + Cível pago sem contrato (o cível do contrato está encerrado) + 3 grupos sem contrato lido
+  expect(bodyRows()).toHaveLength(6);
+
+  await user.click(within(kpis).getByRole("button", { name: /Áreas pagas sem contrato/ }));
+  expect(bodyRows()).toHaveLength(1);
+  expect(bodyRows()[0]).toHaveTextContent("Cível");
+  expect(bodyRows()[0]).toHaveTextContent("o contrato lido não cita a área");
+
+  await user.click(screen.getByRole("button", { name: "Limpar filtros" }));
+  await user.click(within(screen.getByRole("group", { name: "Área" })).getByRole("button", { name: /Trabalhista/ }));
+  expect(bodyRows()).toHaveLength(1);
+  expect(bodyRows()[0]).toHaveTextContent("Defesa em reclamações trabalhistas (até 30 processos)");
+
+  await user.click(screen.getByRole("button", { name: "Limpar filtros" }));
+  await user.type(screen.getByRole("searchbox", { name: "Buscar grupo ou serviço" }), "reestrutura");
+  expect(bodyRows()).toHaveLength(1);
+
+  await user.click(bodyRows()[0]);
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByRole("heading", { name: "Alfa" })).toBeInTheDocument();
+  expect(within(sheet).getByText("Honorários pagos por área em 12 meses × contrato")).toBeInTheDocument();
+  expect(within(sheet).getByText("sem contrato lido")).toBeInTheDocument();
+  // painel lateral mostra todos os documentos: o de 2025 com link, o de 2022 (sem link) como texto
+  expect(within(sheet).getByRole("link", { name: /Contrato de 01\/02\/2025/ })).toHaveAttribute("href", "https://exemplo.sharepoint.com/contrato-alfa.pdf");
+  expect(within(sheet).getByText("Contrato de 10/05/2022")).toBeInTheDocument();
+});
+
+test("na ficha do grupo, mostra os serviços do contrato, os documentos e a área paga sem contrato", async () => {
+  const user = userEvent.setup();
+  render(<IcpDashboard data={icpFixtureData()} error={null} />);
+  await user.click(screen.getByRole("tab", { name: "Clientes" }));
+  await user.click(screen.getByRole("button", { name: "Alfa" }));
+
+  expect(screen.getByText("Defesa em reclamações trabalhistas (até 30 processos)")).toBeInTheDocument();
+  expect(screen.getByText("Paga em 12 meses sem a área no contrato lido")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Contrato de 01\/02\/2025/ })).toHaveAttribute("href", "https://exemplo.sharepoint.com/contrato-alfa.pdf");
+  expect(screen.getByRole("link", { name: "12. ALFA EMBALAGENS" })).toHaveAttribute("href", "https://exemplo.sharepoint.com/alfa");
+
+  await user.click(screen.getByRole("button", { name: "Beta" }));
+  expect(screen.getByText("Pasta do cliente não achada em 3. CLIENTES no SharePoint.")).toBeInTheDocument();
+});
+
 test("ordena a lista de clientes pelo nome", async () => {
   const user = userEvent.setup();
   render(<IcpDashboard data={icpFixtureData()} error={null} />);

@@ -2553,6 +2553,42 @@ export type Database = {
         }
         Relationships: []
       }
+      icp_group_services: {
+        Row: {
+          contratos: Json
+          grupo: string
+          lido_em: string | null
+          pastas: Json
+          pendencia: string | null
+          resumo: string | null
+          servicos: Json
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          contratos?: Json
+          grupo: string
+          lido_em?: string | null
+          pastas?: Json
+          pendencia?: string | null
+          resumo?: string | null
+          servicos?: Json
+          status: string
+          updated_at?: string
+        }
+        Update: {
+          contratos?: Json
+          grupo?: string
+          lido_em?: string | null
+          pastas?: Json
+          pendencia?: string | null
+          resumo?: string | null
+          servicos?: Json
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       icp_group_profiles: {
         Row: {
           employee_max: number | null

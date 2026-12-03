@@ -139,6 +139,56 @@ export function icpFixtureInput(): IcpInput {
         confidence: "alta",
       },
     ],
+    services: [
+      {
+        grupo: "Grupo Alfa",
+        status: "lido",
+        services: [
+          {
+            area: "Insolvência",
+            nature: "Contencioso + Consultivo",
+            description: "Recuperação judicial do grupo e reestruturação das dívidas",
+            since: "2025-02-01",
+            status: "vigente",
+            document: "2025 02 01 CONTRATO ALFA.pdf",
+          },
+          {
+            area: "Trabalhista",
+            nature: "Contencioso",
+            description: "Defesa em reclamações trabalhistas (até 30 processos)",
+            since: "2025-02-01",
+            status: "vigente",
+            document: "2025 02 01 CONTRATO ALFA.pdf",
+          },
+          {
+            area: "Cível",
+            nature: "Contencioso",
+            description: "Ação revisional bancária",
+            since: "2022-05-10",
+            status: "encerrado",
+            document: "2022 05 10 CONTRATO ALFA.pdf",
+          },
+        ],
+        contracts: [
+          { name: "2025 02 01 CONTRATO ALFA.pdf", type: "Contrato", date: "2025-02-01", signed: true, url: "https://exemplo.sharepoint.com/contrato-alfa.pdf" },
+          { name: "2022 05 10 CONTRATO ALFA.pdf", type: "Contrato", date: "2022-05-10", signed: true, url: null },
+        ],
+        folders: [{ name: "12. ALFA EMBALAGENS", url: "https://exemplo.sharepoint.com/alfa" }],
+        summary: "Contrato de 2025 com recuperação judicial e trabalhista; o contrato cível de 2022 foi encerrado.",
+        pending: null,
+        readAt: "2026-09-30T12:00:00Z",
+      },
+      {
+        grupo: "Grupo Beta",
+        status: "sem_pasta",
+        services: [],
+        contracts: [],
+        folders: [],
+        summary: null,
+        pending: null,
+        readAt: null,
+      },
+    ],
   };
 }
 

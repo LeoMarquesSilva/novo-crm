@@ -374,6 +374,37 @@ describe("computeIcp", () => {
     expect(byName.get("Grupo Sem Página")).toMatchObject({ employeeBand: null, profile: null });
   });
 
+  it("liga os serviços lidos do contrato ao grupo pelo nome exato", () => {
+    const services = {
+      grupo: "Grupo Spel",
+      status: "lido" as const,
+      services: [
+        {
+          area: "Cível",
+          nature: "Contencioso + Consultivo" as const,
+          description: "Contencioso cível (até 20 processos) e consultoria cível",
+          since: "2023-10-25",
+          status: "vigente" as const,
+          document: "contrato.pdf",
+        },
+      ],
+      contracts: [{ name: "contrato.pdf", type: "Contrato", date: "2023-10-25", signed: true, url: null }],
+      folders: [],
+      summary: null,
+      pending: null,
+      readAt: "2026-12-03T12:00:00Z",
+    };
+    const data = computeIcp(
+      baseInput({
+        revenue: [pay("Grupo Spel", "Cível", 90_000), pay("Grupo Sem Leitura", "Cível", 90_000)],
+        services: [services, { ...services, grupo: "grupo spel" }],
+      })
+    );
+    const byName = new Map(data.groups.map((g) => [g.grupo, g]));
+    expect(byName.get("Grupo Spel")?.services).toEqual(services);
+    expect(byName.get("Grupo Sem Leitura")?.services).toBeNull();
+  });
+
   it("separa o atraso pelo tempo desde o vencimento e guarda a parcela mais antiga", () => {
     const data = computeIcp(
       baseInput({

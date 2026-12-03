@@ -153,6 +153,35 @@ export interface IcpGroupProfile {
   confidence: "alta" | "media" | "baixa" | null;
 }
 
+/** Natureza do serviço contratado. */
+export type IcpServiceNature = "Contencioso" | "Consultivo" | "Contencioso + Consultivo";
+
+/** Um serviço que o contrato do grupo cobre (lido do contrato no SharePoint). */
+export interface IcpContractedService {
+  /** Uma das PRACTICE_AREAS. */
+  area: string;
+  nature: IcpServiceNature;
+  description: string;
+  /** Data do contrato que trouxe o serviço (AAAA-MM-DD). */
+  since: string | null;
+  /** "encerrado": distrato, rescisão ou contrato posterior que substitui. */
+  status: "vigente" | "encerrado";
+  document: string | null;
+}
+
+/** Serviços contratados de um grupo (tabela icp_group_services). */
+export interface IcpGroupServices {
+  grupo: string;
+  /** lido: contrato lido; sem_contrato: pasta sem contrato legível; sem_pasta: pasta não achada no SharePoint. */
+  status: "lido" | "sem_contrato" | "sem_pasta";
+  services: IcpContractedService[];
+  contracts: { name: string; type: string; date: string | null; signed: boolean; url: string | null }[];
+  folders: { name: string; url: string }[];
+  summary: string | null;
+  pending: string | null;
+  readAt: string | null;
+}
+
 export interface IcpInput {
   now: Date;
   revenue: IcpRevenueItem[];
@@ -176,6 +205,8 @@ export interface IcpInput {
   ga4Cities: IcpCitySessions[];
   whatsapp: IcpWhatsappLead[];
   profiles: IcpGroupProfile[];
+  /** Serviços contratados por grupo. Opcional: sem ela, todo grupo fica sem leitura de contrato. */
+  services?: IcpGroupServices[];
 }
 
 export type IcpTierKey = "A" | "B" | "C" | "D" | "E";
@@ -228,6 +259,8 @@ export interface IcpGroupRow {
   employeeBand: IcpEmployeeBand | null;
   /** Página do LinkedIn, faixa declarada e logo; null quando o grupo não foi pesquisado. */
   profile: IcpGroupProfile | null;
+  /** Serviços contratados (contratos do SharePoint); null quando o grupo ainda não foi procurado. */
+  services: IcpGroupServices | null;
   city: string | null;
   uf: string | null;
   /** "receita" = sede da empresa de referência; "vios" = cidade mais frequente no cadastro. */
@@ -822,6 +855,7 @@ export function computeIcp(input: IcpInput): IcpData {
   };
 
   const profileByGroup = new Map(input.profiles.map((p) => [p.grupo, p]));
+  const servicesByGroup = new Map((input.services ?? []).map((s) => [s.grupo, s]));
 
   // Empresas do grupo com cadastro da Receita (uma por CNPJ).
   const companiesByGroup = new Map<string, Map<string, IcpCnpjRecord>>();
@@ -866,6 +900,7 @@ export function computeIcp(input: IcpInput): IcpData {
         registeredSize: normalizeRegisteredSize(ref?.porte),
         employeeBand: employeeBandOf(profileByGroup.get(grupo)?.employeeMin),
         profile: profileByGroup.get(grupo) ?? null,
+        services: servicesByGroup.get(grupo) ?? null,
         city: ref?.uf ? refCity : viosCity,
         uf: ref?.uf ?? viosUf,
         regionSource: ref?.uf ? "receita" : viosUf || viosCity ? "vios" : null,
