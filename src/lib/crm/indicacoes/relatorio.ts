@@ -206,6 +206,8 @@ export function resumoGeral(rows: IndicacaoRelatorio[]): ResumoGeral {
 }
 
 export type ClienteDoIndicador = { dealId: string; nome: string; logoUrl: string | null; recebido: number };
+/** Indicação que ainda não virou cliente: perdida ou em andamento no RD. */
+export type LeadDoIndicador = { dealId: string; nome: string; logoUrl: string | null; status: "Perdido" | "Em andamento"; data: string };
 
 export type ResumoIndicador = {
   chave: string;
@@ -219,6 +221,8 @@ export type ResumoIndicador = {
   recebido: number;
   repassesPagos: number;
   clientes: ClienteDoIndicador[];
+  /** Perdidas e em andamento, as em andamento primeiro e as mais recentes antes. */
+  leads: LeadDoIndicador[];
   areas: string[];
 };
 
@@ -240,6 +244,7 @@ export function resumoPorIndicador(rows: IndicacaoRelatorio[]): ResumoIndicador[
         recebido: 0,
         repassesPagos: 0,
         clientes: [],
+        leads: [],
         areas: [],
         areasMap: new Map<string, number>(),
       };
@@ -253,8 +258,11 @@ export function resumoPorIndicador(rows: IndicacaoRelatorio[]): ResumoIndicador[
         const { area } = partesDoServico(s);
         atual.areasMap.set(area, (atual.areasMap.get(area) ?? 0) + 1);
       }
-    } else if (r.status === "Perdido") atual.perdidas += 1;
-    else atual.emAndamento += 1;
+    } else {
+      if (r.status === "Perdido") atual.perdidas += 1;
+      else atual.emAndamento += 1;
+      atual.leads.push({ dealId: r.dealId, nome: nomeDoCliente(r), logoUrl: r.logoUrl ?? null, status: r.status === "Perdido" ? "Perdido" : "Em andamento", data: r.dataIndicacao });
+    }
     mapa.set(chave, atual);
   }
   return [...mapa.values()]
@@ -262,6 +270,7 @@ export function resumoPorIndicador(rows: IndicacaoRelatorio[]): ResumoIndicador[
       ...resto,
       conversao: conversao(resto.ganhas, resto.perdidas),
       clientes: [...resto.clientes].sort((a, b) => b.recebido - a.recebido),
+      leads: [...resto.leads].sort((a, b) => Number(a.status === "Perdido") - Number(b.status === "Perdido") || b.data.localeCompare(a.data)),
       areas: [...areasMap].sort((a, b) => b[1] - a[1]).map(([area]) => area),
     }))
     .sort((a, b) => b.recebido - a.recebido || b.ganhas - a.ganhas || b.indicacoes - a.indicacoes || a.nome.localeCompare(b.nome, "pt-BR"));

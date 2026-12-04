@@ -61,6 +61,7 @@ import {
   Honorarios,
   InstrumentoTag,
   Interativo,
+  LeadsDoIndicador,
   Pessoa,
   PessoaAvatar,
   PilhaDeLogos,
@@ -864,7 +865,14 @@ function AbaIndicadores({ rows, pessoas, onIndicador }: { rows: IndicacaoRelator
                   <td className="px-2 py-2.5 text-right font-semibold tabular-nums">{r.ganhas}</td>
                   <td className="px-2 py-2.5 text-right tabular-nums text-neutral-700">{pct(r.conversao)}</td>
                   <td className="px-2 py-2.5">
-                    <PilhaDeLogos clientes={r.clientes} />
+                    {r.clientes.length === 0 && r.leads.length === 0 ? (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    ) : (
+                      <div className="flex flex-col items-start gap-1">
+                        {r.clientes.length > 0 && <PilhaDeLogos clientes={r.clientes} />}
+                        <LeadsDoIndicador leads={r.leads} nomes={r.clientes.length === 0} />
+                      </div>
+                    )}
                   </td>
                   <td className="px-2 py-2.5">
                     <AreasIcones areas={r.areas.slice(0, 6)} />

@@ -101,6 +101,21 @@ describe("relatório de indicações", () => {
     expect(pivato.areas[0]).toBe("Reestruturação e Insolvência");
   });
 
+  it("guarda as indicações que não viraram cliente: em andamento primeiro, depois as perdidas, mais recentes antes", () => {
+    const rows = [
+      indicacao({ dealId: "p1", status: "Perdido", cliente: "Anobril", grupo: null, dataIndicacao: "2026-08-13" }),
+      indicacao({ dealId: "p2", status: "Perdido", cliente: "DMD Engenharia", grupo: null, dataIndicacao: "2026-09-01" }),
+      indicacao({ dealId: "a1", status: "Em andamento", cliente: "Pro Colchões", grupo: null, dataIndicacao: "2026-07-03" }),
+    ];
+    const [r] = resumoPorIndicador(rows);
+    expect(r.clientes).toEqual([]);
+    expect(r.leads.map((l) => [l.nome, l.status])).toEqual([
+      ["Pro Colchões", "Em andamento"],
+      ["DMD Engenharia", "Perdido"],
+      ["Anobril", "Perdido"],
+    ]);
+  });
+
   it("resume por tipo de indicação", () => {
     const rows = [indicacao(), indicacao({ dealId: "d2", indicador: { nome: "Outro", tipo: "Consultor" }, status: "Perdido" })];
     expect(resumoPorTipo(rows)).toEqual([

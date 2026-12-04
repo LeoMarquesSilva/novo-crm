@@ -14,7 +14,7 @@ import { focusRing } from "@/components/crm/icp/icp-primitives";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PracticeAreaIconBadge } from "@/lib/crm/area-lucide-icon";
-import { partesDoServico, type IndicacaoStatus, type PessoaTela } from "@/lib/crm/indicacoes/relatorio";
+import { partesDoServico, type IndicacaoStatus, type LeadDoIndicador, type PessoaTela } from "@/lib/crm/indicacoes/relatorio";
 import { cn } from "@/lib/utils";
 import {
   AJUDA,
@@ -460,6 +460,59 @@ export function PilhaDeLogos({ clientes, max = 4 }: { clientes: { dealId: string
           </span>
         ))}
         {resto > 0 && <span className="ml-1.5 text-xs font-medium tabular-nums text-muted-foreground">+{resto}</span>}
+      </span>
+    </ComDica>
+  );
+}
+
+const pillMini = "inline-flex h-[18px] shrink-0 items-center whitespace-nowrap rounded-full border px-1.5 text-[10px] font-semibold";
+
+/**
+ * Indicações que não viraram cliente (perdidas e em andamento no RD). Sem cliente ganho, mostra os nomes com a
+ * situação; com cliente ganho, só a contagem ao lado dos logos. O hover lista todas, com a data.
+ */
+export function LeadsDoIndicador({ leads, nomes }: { leads: LeadDoIndicador[]; nomes: boolean }) {
+  if (leads.length === 0) return null;
+  const perdidas = leads.filter((l) => l.status === "Perdido").length;
+  const andamento = leads.length - perdidas;
+  const resumo = [andamento > 0 && `${andamento} em andamento`, perdidas > 0 && `${perdidas} ${perdidas === 1 ? "perdida" : "perdidas"}`].filter(Boolean).join(" · ");
+  const dica = { titulo: "Indicações que não viraram cliente", texto: `${resumo} no RD. Perdida: a venda foi marcada como perdida; em andamento: ainda está no funil.` };
+  const lista = (
+    <ul className="space-y-1.5">
+      {leads.slice(0, 12).map((l) => (
+        <li key={l.dealId} className="flex items-center gap-2">
+          <ClientLogo name={l.nome} logoUrl={l.logoUrl} size={20} />
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{l.nome}</span>
+          <span className={cn(pillMini, STATUS_CLASS[l.status])}>{l.status}</span>
+          <span className="shrink-0 tabular-nums text-muted-foreground">{dataBr(l.data)}</span>
+        </li>
+      ))}
+      {leads.length > 12 && <li className="pl-7 text-muted-foreground">+{leads.length - 12} {leads.length - 12 === 1 ? "indicação" : "indicações"}</li>}
+    </ul>
+  );
+  if (nomes) {
+    const visiveis = leads.slice(0, 2);
+    const resto = leads.length - visiveis.length;
+    return (
+      <ComDica dica={dica} extra={lista}>
+        <span className="flex min-w-0 flex-col gap-1">
+          {visiveis.map((l) => (
+            <span key={l.dealId} className="inline-flex min-w-0 items-center gap-1.5 text-xs">
+              <ClientLogo name={l.nome} logoUrl={l.logoUrl} size={20} />
+              <span className="min-w-0 max-w-[190px] truncate text-neutral-700">{l.nome}</span>
+              <span className={cn(pillMini, STATUS_CLASS[l.status])}>{l.status}</span>
+            </span>
+          ))}
+          {resto > 0 && <span className="pl-6 text-xs text-muted-foreground">+{resto} {resto === 1 ? "indicação" : "indicações"}</span>}
+        </span>
+      </ComDica>
+    );
+  }
+  return (
+    <ComDica dica={dica} extra={lista}>
+      <span className="inline-flex flex-wrap items-center gap-1">
+        {andamento > 0 && <span className={cn(pillMini, STATUS_CLASS["Em andamento"])}>{andamento} em andamento</span>}
+        {perdidas > 0 && <span className={cn(pillMini, STATUS_CLASS.Perdido)}>{perdidas} {perdidas === 1 ? "perdida" : "perdidas"}</span>}
       </span>
     </ComDica>
   );

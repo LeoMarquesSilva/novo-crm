@@ -151,7 +151,7 @@ export const AJUDA = {
   },
   colClientesGanhos: {
     titulo: "Clientes",
-    texto: "Clientes ganhos por indicação desta pessoa, do que mais rendeu em honorários ao que menos. Logo do grupo na carteira do CRM.",
+    texto: "Clientes ganhos por indicação desta pessoa, do que mais rendeu em honorários ao que menos (logo do grupo na carteira do CRM). Embaixo, as indicações que ainda não viraram cliente: em andamento (azul) e perdidas (vermelho) no RD. Quem não tem cliente ganho mostra o nome do lead.",
   },
   colServicos: {
     titulo: "Serviços",
