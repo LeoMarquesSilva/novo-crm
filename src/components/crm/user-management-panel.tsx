@@ -46,6 +46,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CrmSelectContent, CrmSelectItem, CrmSelectValue } from "@/components/crm/crm-select";
 import { CrmUserLabel } from "@/components/crm/crm-user-label";
+import { UserPasswordResetButton } from "@/components/crm/user-password-reset-button";
 import { Select, SelectTrigger } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -325,7 +326,7 @@ function UserFormDialog({
                 />
                 <p className="text-xs text-muted-foreground">
                   Use letras maiúsculas e minúsculas, além de pelo menos um
-                  número. Não existe mais senha padrão.
+                  número.
                 </p>
               </div>
             </>
@@ -705,6 +706,7 @@ function UserRow({ user, onEdit, onDelete, onRoleChange, onModulesChange, onGran
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
+            <UserPasswordResetButton userId={user.id} fullName={user.full_name} email={user.email} />
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button
