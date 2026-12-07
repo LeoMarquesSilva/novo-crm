@@ -7,7 +7,7 @@
  * Todo número, coluna e selo tem explicação no hover (textos em `indicacoes-ajuda.ts`).
  */
 import { useEffect, useId, useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, Banknote, CalendarRange, ChevronDown, CircleCheck, CircleX, Database, FilterX, HandCoins, Handshake, Search, ShieldCheck, Trophy, TriangleAlert, UsersRound, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Banknote, CalendarRange, ChevronDown, CircleCheck, CircleX, Database, FilterX, HandCoins, Handshake, PenLine, Search, ShieldCheck, Trophy, TriangleAlert, UsersRound, X } from "lucide-react";
 import { ClientLogo } from "@/components/crm/client-logo";
 import { CrmSelectContent, CrmSelectItem, CrmSelectValue } from "@/components/crm/crm-select";
 import { Panel, SegmentedTabs, focusRing } from "@/components/crm/icp/icp-primitives";
@@ -48,6 +48,7 @@ import { cn } from "@/lib/utils";
 import { AJUDA, AJUDA_ASSINATURA, AJUDA_FONTES, AJUDA_MOTIVO, AJUDA_NATUREZA, AJUDA_PENDENCIA, AJUDA_STATUS, AJUDA_TIPO_INDICACAO, type ChaveAjuda, type Dica } from "./indicacoes-ajuda";
 import { Anel, BarraComposicao, COR_PERDIDA, EvolucaoMensal, Legenda } from "./indicacoes-graficos";
 import { IndicacaoDrawer } from "./indicacao-drawer";
+import { AbaRevisao, type UsuarioRevisao } from "./revisao-indicadores";
 import {
   Ajuda,
   AreasIcones,
@@ -79,8 +80,9 @@ import {
   type SituacaoAssinatura,
 } from "./indicacoes-ui";
 
-type Aba = "indicadores" | "clientes" | "servicos" | "repasses" | "conferencia";
+type Aba = "revisao" | "indicadores" | "clientes" | "servicos" | "repasses" | "conferencia";
 const ABAS: { key: Aba; label: string; ajuda: ChaveAjuda }[] = [
+  { key: "revisao", label: "Revisar quem indica", ajuda: "abaRevisao" },
   { key: "indicadores", label: "Quem indica", ajuda: "abaQuemIndica" },
   { key: "clientes", label: "Clientes", ajuda: "abaClientes" },
   { key: "servicos", label: "Serviços", ajuda: "abaServicos" },
@@ -171,8 +173,21 @@ function valoresDoCliente(r: IndicacaoRelatorio): IndicacaoRelatorio {
 
 /* ---------------------------------------------------------------------- tela */
 
-export function IndicacoesDashboard({ relatorio, error }: { relatorio: RelatorioIndicacoes | null; error: string | null }): JSX.Element {
-  const [aba, setAba] = useState<Aba>("indicadores");
+export function IndicacoesDashboard({
+  relatorio,
+  error,
+  verRepasses = true,
+  usuario,
+}: {
+  relatorio: RelatorioIndicacoes | null;
+  error: string | null;
+  /** Gestor de área vê a tela sem os repasses (o servidor já tirou os dados). */
+  verRepasses?: boolean;
+  usuario: UsuarioRevisao;
+}): JSX.Element {
+  // Gestor abre direto na revisão de quem indicou (o que ele veio fazer); os demais, no ranking.
+  const [aba, setAba] = useState<Aba>(usuario.gestor ? "revisao" : "indicadores");
+  const abas = useMemo(() => ABAS.filter((a) => verRepasses || a.key !== "repasses"), [verRepasses]);
   const [filtros, setFiltros] = useState<Filtros>(SEM_FILTRO);
   const [detalhe, setDetalhe] = useState<IndicacaoRelatorio | null>(null);
   const [modo, setModo] = useState<ModoValores>("contrato");
@@ -208,7 +223,7 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
     muda("indicador", chave);
     setAba("clientes");
   };
-  const abaAtual = ABAS.find((a) => a.key === aba)!;
+  const abaAtual = abas.find((a) => a.key === aba) ?? abas[0];
 
   return (
     <TooltipProvider delayDuration={200} skipDelayDuration={150}>
@@ -249,7 +264,7 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-medium text-muted-foreground">Valores</span>
                 <SegmentedTabs<ModoValores>
-                  label="Honorários e repasses de"
+                  label={verRepasses ? "Honorários e repasses de" : "Honorários de"}
                   value={modo}
                   onChange={setModo}
                   options={[
@@ -285,7 +300,7 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
         </section>
 
         {/* KPIs */}
-        <section aria-label="Resumo" className="grid gap-px overflow-hidden rounded-(--radius-v2-xl) border border-border bg-border sm:grid-cols-2 xl:grid-cols-4">
+        <section aria-label="Resumo" className={cn("grid gap-px overflow-hidden rounded-(--radius-v2-xl) border border-border bg-border sm:grid-cols-2", verRepasses ? "xl:grid-cols-4" : "xl:grid-cols-3")}>
           <Kpi icone={Handshake} rotulo="Indicações" chave="kpiIndicacoes" valor={geral.indicacoes.toLocaleString("pt-BR")}>
             <BarraComposicao ganhas={geral.ganhas} emAndamento={geral.emAndamento} perdidas={geral.perdidas} />
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
@@ -316,12 +331,14 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
               <span className={cn(geral.abertoVencido > 0 && "font-semibold text-warning-text")}>{money(geral.abertoVencido)}</span> vencidos em aberto <Ajuda chave="kpiVencidoAberto" />
             </p>
           </Kpi>
-          <Kpi icone={HandCoins} rotulo={modo === "cliente" ? "Repasses pagos (cliente)" : "Repasses pagos (contrato)"} chave="kpiRepasses" valor={money(geral.repassesPagos)}>
-            <Barra valor={geral.repassesPagos} max={geral.recebido} cor="bg-chart-3" />
-            <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
-              <strong className="font-semibold text-foreground">{pct(geral.recebido > 0 ? geral.repassesPagos / geral.recebido : null, 1)}</strong> dos honorários recebidos <Ajuda chave="kpiRepassesPercentual" />
-            </p>
-          </Kpi>
+          {verRepasses && (
+            <Kpi icone={HandCoins} rotulo={modo === "cliente" ? "Repasses pagos (cliente)" : "Repasses pagos (contrato)"} chave="kpiRepasses" valor={money(geral.repassesPagos)}>
+              <Barra valor={geral.repassesPagos} max={geral.recebido} cor="bg-chart-3" />
+              <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+                <strong className="font-semibold text-foreground">{pct(geral.recebido > 0 ? geral.repassesPagos / geral.recebido : null, 1)}</strong> dos honorários recebidos <Ajuda chave="kpiRepassesPercentual" />
+              </p>
+            </Kpi>
+          )}
         </section>
 
         {/* Evolução + por tipo */}
@@ -337,8 +354,9 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
           <div>
             <div className="max-w-full overflow-x-auto overflow-y-hidden border-b border-border">
               <TabsList variant="line" aria-label="Seções de indicações" className="h-auto min-w-max justify-start gap-1 bg-transparent p-0">
-                {ABAS.map((t) => (
+                {abas.map((t) => (
                   <TabsTrigger key={t.key} value={t.key} className="h-10 flex-none px-3 text-sm font-medium group-data-horizontal/tabs:after:bottom-0">
+                    {t.key === "revisao" && <PenLine className="mr-1.5 size-3.5" aria-hidden />}
                     {t.label}
                     {t.key === "conferencia" && geral.clientesComPendencia > 0 && <span className="ml-1.5 rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold tabular-nums text-warning-text">{geral.clientesComPendencia}</span>}
                   </TabsTrigger>
@@ -348,24 +366,29 @@ export function IndicacoesDashboard({ relatorio, error }: { relatorio: Relatorio
             <p className="mt-2.5 text-[13px] text-muted-foreground">{AJUDA[abaAtual.ajuda].texto}</p>
           </div>
 
+          <TabsContent value="revisao">
+            <AbaRevisao rows={base} pessoas={pessoas} usuario={usuario} onAbrirLead={(dealId) => setDetalhe(todas.find((r) => r.dealId === dealId) ?? null)} />
+          </TabsContent>
           <TabsContent value="indicadores">
-            <AbaIndicadores rows={base} pessoas={pessoas} onIndicador={abrirIndicador} />
+            <AbaIndicadores rows={base} pessoas={pessoas} onIndicador={abrirIndicador} verRepasses={verRepasses} />
           </TabsContent>
           <TabsContent value="clientes">
-            <AbaClientes rows={base} pessoas={pessoas} indicador={filtros.indicador} situacaoGlobal={filtros.situacao} onLimparIndicador={() => muda("indicador", null)} onAbrir={setDetalhe} />
+            <AbaClientes rows={base} pessoas={pessoas} indicador={filtros.indicador} situacaoGlobal={filtros.situacao} onLimparIndicador={() => muda("indicador", null)} onAbrir={setDetalhe} verRepasses={verRepasses} />
           </TabsContent>
           <TabsContent value="servicos">
             <AbaServicos rows={base} />
           </TabsContent>
-          <TabsContent value="repasses">
-            <AbaRepasses relatorio={relatorio} rows={base} filtrado={filtrado} pessoas={pessoas} onAbrir={(dealId) => setDetalhe(todas.find((r) => r.dealId === dealId) ?? null)} />
-          </TabsContent>
+          {verRepasses && (
+            <TabsContent value="repasses">
+              <AbaRepasses relatorio={relatorio} rows={base} filtrado={filtrado} pessoas={pessoas} onAbrir={(dealId) => setDetalhe(todas.find((r) => r.dealId === dealId) ?? null)} />
+            </TabsContent>
+          )}
           <TabsContent value="conferencia">
             <AbaConferencia rows={base} pessoas={pessoas} onAbrir={setDetalhe} auditoria={relatorio.carga.auditoria} />
           </TabsContent>
         </Tabs>
       </div>
-      <IndicacaoDrawer row={detalhe ? (originais.get(detalhe.dealId) ?? detalhe) : null} pessoas={pessoas} onClose={() => setDetalhe(null)} />
+      <IndicacaoDrawer row={detalhe ? (originais.get(detalhe.dealId) ?? detalhe) : null} pessoas={pessoas} onClose={() => setDetalhe(null)} verRepasses={verRepasses} />
     </TooltipProvider>
   );
 }
@@ -787,7 +810,7 @@ function PorTipo({ tipos, tipoAtivo, onTipo }: { tipos: ReturnType<typeof resumo
 
 type OrdemIndicador = "recebido" | "ganhas" | "indicacoes" | "conversao" | "repassesPagos";
 
-function AbaIndicadores({ rows, pessoas, onIndicador }: { rows: IndicacaoRelatorio[]; pessoas: Record<string, PessoaTela>; onIndicador: (chave: string) => void }) {
+function AbaIndicadores({ rows, pessoas, onIndicador, verRepasses }: { rows: IndicacaoRelatorio[]; pessoas: Record<string, PessoaTela>; onIndicador: (chave: string) => void; verRepasses: boolean }) {
   const ranking = useMemo(() => resumoPorIndicador(rows), [rows]);
   const [todos, setTodos] = useState(false);
   const [ordem, setOrdem] = useState<OrdemIndicador>("recebido");
@@ -848,8 +871,8 @@ function AbaIndicadores({ rows, pessoas, onIndicador }: { rows: IndicacaoRelator
                 <th className="px-2 py-2.5 font-medium">
                   <Rotulo texto="Serviços" chave="colServicos" />
                 </th>
-                <Th rotulo="Honorários" chave="colHonorarios" k="recebido" ordem={ordem} desc={desc} onOrdenar={ordenar} />
-                <Th rotulo="Repasses" chave="colRepasses" k="repassesPagos" ordem={ordem} desc={desc} onOrdenar={ordenar} ultima />
+                <Th rotulo="Honorários" chave="colHonorarios" k="recebido" ordem={ordem} desc={desc} onOrdenar={ordenar} ultima={!verRepasses} />
+                {verRepasses && <Th rotulo="Repasses" chave="colRepasses" k="repassesPagos" ordem={ordem} desc={desc} onOrdenar={ordenar} ultima />}
               </tr>
             </thead>
             <tbody>
@@ -877,8 +900,8 @@ function AbaIndicadores({ rows, pessoas, onIndicador }: { rows: IndicacaoRelator
                   <td className="px-2 py-2.5">
                     <AreasIcones areas={r.areas.slice(0, 6)} />
                   </td>
-                  <td className="px-2 py-2.5 text-right font-semibold tabular-nums">{r.recebido > 0 ? money(r.recebido) : "—"}</td>
-                  <td className="py-2.5 pl-2 pr-4 text-right tabular-nums text-neutral-700 sm:pr-5">{r.repassesPagos > 0 ? money(r.repassesPagos) : "—"}</td>
+                  <td className={cn("px-2 py-2.5 text-right font-semibold tabular-nums", !verRepasses && "pr-4 sm:pr-5")}>{r.recebido > 0 ? money(r.recebido) : "—"}</td>
+                  {verRepasses && <td className="py-2.5 pl-2 pr-4 text-right tabular-nums text-neutral-700 sm:pr-5">{r.repassesPagos > 0 ? money(r.repassesPagos) : "—"}</td>}
                 </tr>
               ))}
             </tbody>
@@ -949,6 +972,7 @@ function AbaClientes({
   situacaoGlobal,
   onLimparIndicador,
   onAbrir,
+  verRepasses,
 }: {
   rows: IndicacaoRelatorio[];
   pessoas: Record<string, PessoaTela>;
@@ -956,6 +980,7 @@ function AbaClientes({
   situacaoGlobal: IndicacaoStatus | null;
   onLimparIndicador: () => void;
   onAbrir: (row: IndicacaoRelatorio) => void;
+  verRepasses: boolean;
 }) {
   // Sem filtro de situação na barra, a lista abre só com os ganhos (é a pergunta do relatório); "Todas" mostra o resto.
   const [soGanhos, setSoGanhos] = useState(true);
@@ -1008,7 +1033,7 @@ function AbaClientes({
           className={cn(!situacaoGlobal && "ml-1")}
           options={[
             { key: "recebido", label: "Maior honorário" },
-            { key: "repasses", label: "Maior repasse" },
+            ...(verRepasses ? [{ key: "repasses" as const, label: "Maior repasse" }] : []),
             { key: "data", label: "Mais recentes" },
           ]}
         />
@@ -1036,9 +1061,11 @@ function AbaClientes({
               <th className="px-2 py-2.5 text-right font-medium">
                 <Rotulo texto="Honorários" chave="colHonorarios" alinhar="end" />
               </th>
-              <th className="px-2 py-2.5 text-right font-medium">
-                <Rotulo texto="Repasses" chave="colRepasses" alinhar="end" />
-              </th>
+              {verRepasses && (
+                <th className="px-2 py-2.5 text-right font-medium">
+                  <Rotulo texto="Repasses" chave="colRepasses" alinhar="end" />
+                </th>
+              )}
               <th className="py-2.5 pl-2 pr-4 font-medium sm:pr-5">
                 <Rotulo texto="Conferir" chave="colConferir" />
               </th>
@@ -1081,7 +1108,7 @@ function AbaClientes({
                 <td className="px-2 py-3 text-right font-semibold tabular-nums">
                   <Honorarios status={r.status} valor={r.recebido} />
                 </td>
-                <td className="px-2 py-3 text-right tabular-nums text-neutral-700">{r.repasses && r.repasses.pago > 0 ? money(r.repasses.pago) : "—"}</td>
+                {verRepasses && <td className="px-2 py-3 text-right tabular-nums text-neutral-700">{r.repasses && r.repasses.pago > 0 ? money(r.repasses.pago) : "—"}</td>}
                 <td className="py-3 pl-2 pr-4 sm:pr-5">
                   {r.pendencias.length > 0 ? (
                     <ComDica

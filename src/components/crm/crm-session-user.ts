@@ -15,6 +15,8 @@ export type CrmSessionUser = {
   partnerOnly: boolean;
   /** Admin ou usuário com o ICP liberado em Configurações → Usuários. */
   canAccessIcp: boolean;
+  /** Admin, módulo ICP ou gestor de área (este último vê Indicações sem os repasses). */
+  canAccessIndicacoes: boolean;
   /** Módulos/times liberados em Configurações → Usuários (admin: vazio, vê tudo). */
   modules: CrmModule[];
 };

@@ -4,6 +4,7 @@ import type { CrmSessionUser } from "@/components/crm/crm-session-user";
 import { requireAuth } from "@/lib/auth/server";
 import { canAccessModule } from "@/lib/auth/crm-access-policy";
 import { listUserModules } from "@/lib/auth/module-access";
+import { acessoIndicacoes } from "@/lib/crm/indicacoes/acesso";
 import { getFirmSigners } from "@/lib/d4sign/firm-signers";
 import { canAccessPartnerSignatures, toPartnerSigners } from "@/lib/d4sign/partner-signatures";
 import { isPartnerOnlyEmail } from "@/lib/d4sign/partner-only";
@@ -19,6 +20,7 @@ export default async function CrmLayout({
 }>) {
   const { user, profile } = await requireAuth("/crm", { officialAvatar: true });
   const modules = profile.role === "admin" ? [] : await listUserModules(profile.id);
+  const canAccessIcp = canAccessModule({ role: profile.role, modules, module: "icp" });
 
   const sessionUser: CrmSessionUser = {
     appUserId: profile.id,
@@ -33,7 +35,8 @@ export default async function CrmLayout({
       partners: toPartnerSigners(getFirmSigners()),
     }),
     partnerOnly: isPartnerOnlyEmail(user.email),
-    canAccessIcp: canAccessModule({ role: profile.role, modules, module: "icp" }),
+    canAccessIcp,
+    canAccessIndicacoes: acessoIndicacoes({ role: profile.role, area: profile.area, temIcp: canAccessIcp }).ver,
     modules,
   };
 

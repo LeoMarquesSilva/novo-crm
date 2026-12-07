@@ -2553,6 +2553,56 @@ export type Database = {
         }
         Relationships: []
       }
+      indicacao_revisoes: {
+        Row: {
+          atualizado_em: string
+          autor_id: string
+          chave: string
+          criado_em: string
+          deal_ids: string[]
+          id: string
+          nome: string | null
+          nome_atual: string
+          organizacao: string | null
+          tipo: string
+          tipo_atual: string
+        }
+        Insert: {
+          atualizado_em?: string
+          autor_id: string
+          chave: string
+          criado_em?: string
+          deal_ids?: string[]
+          id?: string
+          nome?: string | null
+          nome_atual: string
+          organizacao?: string | null
+          tipo: string
+          tipo_atual: string
+        }
+        Update: {
+          atualizado_em?: string
+          autor_id?: string
+          chave?: string
+          criado_em?: string
+          deal_ids?: string[]
+          id?: string
+          nome?: string | null
+          nome_atual?: string
+          organizacao?: string | null
+          tipo?: string
+          tipo_atual?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "indicacao_revisoes_autor_id_fkey"
+            columns: ["autor_id"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       icp_group_services: {
         Row: {
           contratos: Json

@@ -413,6 +413,7 @@ export function AppShell({
   const canViewDueDiligence =
     sessionUser.role === "admin" || sessionUser.role === "comercial";
   const canAccessIcp = sessionUser.canAccessIcp;
+  const canAccessIndicacoes = sessionUser.canAccessIndicacoes;
   const workspaceLabel = sessionUser.area?.trim() || "Workspace corporativo";
   const isPinnedExpanded = !collapsed;
   const isHoverOverlay = collapsed && hoverExpanded;
@@ -431,15 +432,16 @@ export function AppShell({
               items: mainItems.filter(
                 (item) =>
                   (canViewDueDiligence || item.href !== "/crm/due-diligence") &&
-                  // Indicações tem receita e repasses: mesmo acesso do ICP (admin ou módulo ICP).
-                  (canAccessIcp || (item.href !== "/crm/icp" && item.href !== "/crm/indicacoes")),
+                  (canAccessIcp || item.href !== "/crm/icp") &&
+                  // Indicações: admin, módulo ICP ou gestor de área (este sem os repasses).
+                  (canAccessIndicacoes || item.href !== "/crm/indicacoes"),
               ),
             },
           ]),
       ...(showPartnerNav ? [{ id: "partners", title: "Sócios", items: partnerItems }] : []),
       ...(showAdminNav ? [{ id: "admin", title: "Configurações", items: adminItems }] : []),
     ],
-    [partnerOnly, canViewDueDiligence, canAccessIcp, showPartnerNav, showAdminNav],
+    [partnerOnly, canViewDueDiligence, canAccessIcp, canAccessIndicacoes, showPartnerNav, showAdminNav],
   );
 
   const allItems = useMemo(() => groups.flatMap((group) => group.items), [groups]);

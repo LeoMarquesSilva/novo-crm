@@ -114,6 +114,11 @@ export const AJUDA = {
   },
 
   // abas
+  abaRevisao: {
+    titulo: "Revisar quem indica",
+    texto:
+      "Confira quem indicou os leads da sua área: corrija o nome (nome e sobrenome), o tipo e a empresa, escritório ou fundo e clique em Salvar. O que os outros gestores salvam aparece na hora, como sugestão.",
+  },
   abaQuemIndica: {
     titulo: "Quem indica",
     texto: "Ranking de quem indicou: indicações, conversão, clientes ganhos, serviços contratados, honorários recebidos e repasses de cada um.",
@@ -604,3 +609,53 @@ export const AJUDA_PENDENCIA: Record<string, Dica> = {
     texto: "Outros pontos da leitura: data do documento duvidosa, só recibo, área ambígua, arquivo é minuta, contratante diferente etc.",
   },
 };
+
+/** Dicas da aba "Revisar quem indica" (gestores de área corrigem quem indicou). */
+export const AJUDA_REVISAO = {
+  nome: {
+    titulo: "Nome e sobrenome",
+    texto:
+      "Nome e sobrenome de quem indicou, sem abreviar (ex.: Rafael Sampaio). A primeira letra de cada palavra vira maiúscula sozinha; números e símbolos não entram. Enquanto digita, aparecem nomes já usados: escolha um para não criar a mesma pessoa duas vezes.",
+  },
+  tipo: {
+    titulo: "Tipo",
+    texto:
+      "Colaborador: trabalha hoje no escritório. Ex-colaborador: já trabalhou. Cliente: cliente que indicou outro. Contador, Consultor e Fundo: o parceiro é desse tipo. Outros parceiros: advogados, bancos e demais.",
+  },
+  organizacao: {
+    titulo: "Empresa, escritório ou fundo",
+    texto:
+      "Onde a pessoa trabalha: o escritório de contabilidade, o fundo ou gestora, a consultoria ou a empresa. Ajuda a juntar indicações da mesma casa. Se souber só a empresa, marque a opção e deixe o nome em branco.",
+  },
+  soEmpresa: {
+    titulo: "Só sei a empresa",
+    texto: "Marque quando a indicação veio de uma empresa e você não sabe quem foi a pessoa. Aí o nome fica em branco e a empresa passa a ser obrigatória.",
+  },
+  sugestoes: {
+    titulo: "O que os outros gestores salvaram",
+    texto:
+      "Revisões dos outros gestores para a mesma pessoa, atualizadas na hora. Se concordar, clique em Usar esta: copia para o seu formulário, e aí é só salvar. Quando os gestores escrevem diferente, a pessoa fica como divergente.",
+  },
+  parecidos: {
+    titulo: "Pode ser a mesma pessoa",
+    texto:
+      "Nomes parecidos na lista (mesmo nome com tipo diferente, um nome dentro do outro ou duas palavras iguais). Se for a mesma pessoa, salve as duas com o mesmo nome e tipo, e elas viram uma só.",
+  },
+  leads: {
+    titulo: "Leads desta pessoa",
+    texto: "Negócios do RD em que ela aparece como quem indicou, com a situação e as áreas. Clique para abrir o detalhe; o ícone abre o negócio no RD.",
+  },
+  situacao: {
+    titulo: "Situação da revisão",
+    texto:
+      "Falta revisar: nenhum gestor salvou ainda. Revisada: todos os que salvaram escreveram igual. Divergente: gestores escreveram nome ou tipo diferente. Do quadro do RH: colaborador reconhecido pelo RH, o nome já vem de lá.",
+  },
+  area: {
+    titulo: "Área dos leads",
+    texto: "Mostra quem indicou leads desta área, pelas áreas marcadas no RD e pelo contrato assinado. Abre na sua área; escolha Todas para ver o escritório inteiro.",
+  },
+  aoVivo: {
+    titulo: "Ao vivo",
+    texto: "Quando outro gestor salva, a revisão dele aparece aqui sem precisar recarregar a página.",
+  },
+} as const satisfies Record<string, Dica>;

@@ -38,10 +38,13 @@ export function IndicacaoDrawer({
   row,
   pessoas,
   onClose,
+  verRepasses = true,
 }: {
   row: IndicacaoRelatorio | null;
   pessoas: Record<string, PessoaTela>;
   onClose: () => void;
+  /** Gestor de área vê o detalhe sem os repasses. */
+  verRepasses?: boolean;
 }) {
   return (
     <DialogPrimitive.Root open={row != null} onOpenChange={(open) => !open && onClose()}>
@@ -59,14 +62,14 @@ export function IndicacaoDrawer({
             "data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=open]:duration-300 data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=closed]:duration-200",
           )}
         >
-          {row && <Conteudo row={row} pessoas={pessoas} />}
+          {row && <Conteudo row={row} pessoas={pessoas} verRepasses={verRepasses} />}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
 }
 
-function Conteudo({ row, pessoas }: { row: IndicacaoRelatorio; pessoas: Record<string, PessoaTela> }) {
+function Conteudo({ row, pessoas, verRepasses }: { row: IndicacaoRelatorio; pessoas: Record<string, PessoaTela>; verRepasses: boolean }) {
   const nome = nomeDoCliente(row);
   const ganho = row.status === "Ganho";
   const divergencias = row.divergencias
@@ -103,7 +106,7 @@ function Conteudo({ row, pessoas }: { row: IndicacaoRelatorio; pessoas: Record<s
         </div>
 
         {ganho && (
-          <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-v2-lg) border border-border bg-border sm:grid-cols-4">
+          <dl className={cn("mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-(--radius-v2-lg) border border-border bg-border", verRepasses ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
             <Numero
               rotulo="Recebido (contrato)"
               chave={row.recebido > 0 ? "recebidoContrato" : "semCobrancaSioe"}
@@ -118,16 +121,18 @@ function Conteudo({ row, pessoas }: { row: IndicacaoRelatorio; pessoas: Record<s
               tom={row.abertoVencido > 0 ? "warning" : undefined}
               sub={row.abertoVencidoCliente ? `Cliente inteiro: ${moneyFull(row.abertoVencidoCliente)}` : null}
             />
-            <Numero
-              rotulo="Repasses (contrato)"
-              chave="repassesPagosSioe"
-              valor={row.repasses && row.repasses.pago > 0 ? moneyFull(row.repasses.pago) : "—"}
-              sub={
-                row.repasses?.pagoCliente
-                  ? `Cliente inteiro: ${moneyFull(row.repasses.pagoCliente)}${row.repasses.parteContrato != null ? ` · contrato = ${pct(row.repasses.parteContrato)} do que o cliente pagou` : ""}`
-                  : null
-              }
-            />
+            {verRepasses && (
+              <Numero
+                rotulo="Repasses (contrato)"
+                chave="repassesPagosSioe"
+                valor={row.repasses && row.repasses.pago > 0 ? moneyFull(row.repasses.pago) : "—"}
+                sub={
+                  row.repasses?.pagoCliente
+                    ? `Cliente inteiro: ${moneyFull(row.repasses.pagoCliente)}${row.repasses.parteContrato != null ? ` · contrato = ${pct(row.repasses.parteContrato)} do que o cliente pagou` : ""}`
+                    : null
+                }
+              />
+            )}
             <Numero rotulo="Início da cobrança" chave="inicioCobranca" valor={dataBr(row.inicioCobranca)} />
           </dl>
         )}
@@ -263,7 +268,7 @@ function Conteudo({ row, pessoas }: { row: IndicacaoRelatorio; pessoas: Record<s
           </Bloco>
         )}
 
-        {ganho && row.repasses && (
+        {verRepasses && ganho && row.repasses && (
           <Bloco titulo="Repasses" icone={HandCoins}>
             {row.repasses.favorecidos.length === 0 && row.repasses.captadores.length === 0 ? (
               <p className="text-[13px] text-muted-foreground">Nenhuma comissão ligada a este cliente.</p>

@@ -1,14 +1,29 @@
 // @vitest-environment jsdom
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/crm/indicacoes", useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/lib/supabase/client", () => ({
+  createSupabaseClient: () => {
+    const canal = { on: () => canal, subscribe: () => canal };
+    return { channel: () => canal, removeChannel: async () => undefined };
+  },
+}));
 
 import { IndicacoesDashboard } from "@/components/crm/indicacoes/indicacoes-dashboard";
+import type { UsuarioRevisao } from "@/components/crm/indicacoes/revisao-indicadores";
 import type { IndicacaoRelatorio, RelatorioIndicacoes } from "@/lib/crm/indicacoes/relatorio";
 
 vi.setConfig({ testTimeout: 20_000 });
+
+const ADMIN: UsuarioRevisao = { appUserId: "admin-1", nome: "Admin", area: null, gestor: false };
+const GESTOR: UsuarioRevisao = { appUserId: "gestor-1", nome: "Giancarlo Zotini", area: "Cível", gestor: true };
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true, eu: "gestor-1", revisoes: [] }), { status: 200 })));
+});
+afterEach(() => vi.unstubAllGlobals());
 
 function indicacao(over: Partial<IndicacaoRelatorio>): IndicacaoRelatorio {
   return {
@@ -65,6 +80,7 @@ test("no ranking, quem não trouxe cliente mostra o nome do lead e a situação 
   render(
     <IndicacoesDashboard
       error={null}
+      usuario={ADMIN}
       relatorio={relatorio([
         indicacao({}),
         indicacao({ dealId: "p1", indicador: { nome: "Caroline Kherlakian", tipo: "(sem tipo)" }, status: "Perdido", cliente: "ANOBRIL ANODIZAÇÃO LTDA.", grupo: null, recebido: 0, servicos: [] }),
@@ -86,4 +102,36 @@ test("no ranking, quem não trouxe cliente mostra o nome do lead e a situação 
   // quem tem cliente ganho mantém os logos e ganha a contagem do que não virou cliente
   expect(linha("Antonio Pivato")).toHaveTextContent("1 perdida");
   expect(linha("Antonio Pivato")).not.toHaveTextContent("DMD ENGENHARIA");
+});
+
+test("gestor de área vê a tela sem repasses e abre na revisão de quem indica", async () => {
+  const user = userEvent.setup();
+  render(
+    <IndicacoesDashboard
+      error={null}
+      usuario={GESTOR}
+      verRepasses={false}
+      relatorio={relatorio([indicacao({ areasAnaliseRd: ["Cível"] }), indicacao({ dealId: "p1", indicador: { nome: "Wagner Sotello", tipo: "Outros parceiros" }, status: "Perdido", recebido: 0, servicos: [], areasAnaliseRd: ["Cível"] })])}
+    />,
+  );
+
+  // sem a aba nem o número de repasses
+  expect(screen.queryByRole("tab", { name: /Repasses/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Repasses pagos/)).not.toBeInTheDocument();
+  // abre na revisão, filtrada pela área do gestor
+  expect(screen.getByRole("tab", { name: /Revisar quem indica/, selected: true })).toBeInTheDocument();
+  expect(await screen.findByRole("article", { name: "Quem indicou: Antonio Pivato" })).toBeInTheDocument();
+
+  // no ranking, a coluna de repasses some
+  await user.click(screen.getByRole("tab", { name: "Quem indica" }));
+  const tabela = screen.getByRole("heading", { name: "Ranking de quem indica" }).closest("section")!.querySelector("table")!;
+  expect(within(tabela).queryByRole("columnheader", { name: /Repasses/ })).not.toBeInTheDocument();
+  expect(within(tabela).getByRole("columnheader", { name: /Honorários/ })).toBeInTheDocument();
+});
+
+test("admin continua vendo a aba e o número de repasses", () => {
+  render(<IndicacoesDashboard error={null} usuario={ADMIN} relatorio={relatorio([indicacao({})])} />);
+  expect(screen.getByRole("tab", { name: /Repasses/ })).toBeInTheDocument();
+  expect(screen.getByText(/Repasses pagos/)).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Quem indica", selected: true })).toBeInTheDocument();
 });
