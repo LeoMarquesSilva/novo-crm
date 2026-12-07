@@ -617,6 +617,11 @@ export const AJUDA_REVISAO = {
     texto:
       "Nome e sobrenome de quem indicou, sem abreviar (ex.: Rafael Sampaio). A primeira letra de cada palavra vira maiúscula sozinha; números e símbolos não entram. Enquanto digita, aparecem nomes já usados: escolha um para não criar a mesma pessoa duas vezes.",
   },
+  nomesParecidos: {
+    titulo: "Nomes parecidos",
+    texto:
+      "Nomes parecidos com o de hoje que já existem: o que outro gestor escreveu, o nome completo no quadro do RH ou outra grafia no RD. Clique para usar. Se for a mesma pessoa, ela fica com um nome só.",
+  },
   tipo: {
     titulo: "Tipo",
     texto:
@@ -625,7 +630,7 @@ export const AJUDA_REVISAO = {
   organizacao: {
     titulo: "Empresa, escritório ou fundo",
     texto:
-      "Onde a pessoa trabalha: o escritório de contabilidade, o fundo ou gestora, a consultoria ou a empresa. Ajuda a juntar indicações da mesma casa. Se souber só a empresa, marque a opção e deixe o nome em branco.",
+      "Onde a pessoa trabalha: o escritório de contabilidade, o fundo ou gestora, a consultoria ou a empresa. Fica sempre em maiúsculas. Ajuda a juntar indicações da mesma casa. Se souber só a empresa, marque a opção ao lado do nome.",
   },
   soEmpresa: {
     titulo: "Só sei a empresa",
@@ -650,9 +655,10 @@ export const AJUDA_REVISAO = {
     texto:
       "Falta revisar: nenhum gestor salvou ainda. Revisada: todos os que salvaram escreveram igual. Divergente: gestores escreveram nome ou tipo diferente. Do quadro do RH: colaborador reconhecido pelo RH, o nome já vem de lá.",
   },
-  area: {
-    titulo: "Área dos leads",
-    texto: "Mostra quem indicou leads desta área, pelas áreas marcadas no RD e pelo contrato assinado. Abre na sua área; escolha Todas para ver o escritório inteiro.",
+  fila: {
+    titulo: "Fila do responsável",
+    texto:
+      "Cada lead é do sócio da área da equipe de quem pediu no RD (Solicitante); se foi um sócio, de quem cadastrou (Cadastro realizado por). Ex.: Lavínia ou Ligia → Leonardo Loureiro. Abre na sua fila.",
   },
   aoVivo: {
     titulo: "Ao vivo",

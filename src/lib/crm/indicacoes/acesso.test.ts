@@ -1,17 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import type { RelatorioIndicacoes } from "@/lib/crm/indicacoes/relatorio";
-import { acessoIndicacoes, ehGestorDeArea, semRepasses } from "./acesso";
+import { acessoIndicacoes, semRepasses } from "./acesso";
 
 describe("acesso a Indicações", () => {
-  it("admin e módulo ICP veem tudo; gestor de área vê sem repasses; o resto não entra", () => {
-    expect(acessoIndicacoes({ role: "admin", area: "Socio", temIcp: true })).toEqual({ ver: true, repasses: true });
-    expect(acessoIndicacoes({ role: "financeiro", area: null, temIcp: true })).toEqual({ ver: true, repasses: true });
-    expect(acessoIndicacoes({ role: "comercial", area: "Tributario", temIcp: false })).toEqual({ ver: true, repasses: false });
-    expect(acessoIndicacoes({ role: "comercial", area: "Operacoes Legais", temIcp: false })).toEqual({ ver: false, repasses: false });
-    expect(acessoIndicacoes({ role: "controladoria", area: "Cível", temIcp: false })).toEqual({ ver: false, repasses: false });
-    expect(ehGestorDeArea({ role: "comercial", area: "Reestruturação e Insolvência" })).toBe(true);
-    expect(ehGestorDeArea({ role: "comercial", area: null })).toBe(false);
+  it("admin e módulo ICP veem tudo; sócio de área vê sem repasses; a equipe e os demais não entram", () => {
+    expect(acessoIndicacoes({ role: "admin", nome: "Gustavo Bismarchi", temIcp: true })).toEqual({ ver: true, repasses: true });
+    expect(acessoIndicacoes({ role: "financeiro", nome: "Alguém", temIcp: true })).toEqual({ ver: true, repasses: true });
+    expect(acessoIndicacoes({ role: "comercial", nome: "Leonardo Loureiro Basso", temIcp: false })).toEqual({ ver: true, repasses: false });
+    expect(acessoIndicacoes({ role: "comercial", nome: "GIANCARLO ZOTINI", temIcp: false })).toEqual({ ver: true, repasses: false });
+    expect(acessoIndicacoes({ role: "comercial", nome: "Ligia Lopes", temIcp: false })).toEqual({ ver: false, repasses: false });
+    expect(acessoIndicacoes({ role: "comercial", nome: "Lavinia Ferraz Crispim", temIcp: false })).toEqual({ ver: false, repasses: false });
+    expect(acessoIndicacoes({ role: "comercial", nome: "Henrique Franco Nascimento", temIcp: false })).toEqual({ ver: false, repasses: false });
+    expect(acessoIndicacoes({ role: "controladoria", nome: null, temIcp: false })).toEqual({ ver: false, repasses: false });
   });
 });
 

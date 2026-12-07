@@ -1,24 +1,18 @@
 /**
- * Quem vê a tela Indicações e o que vê. Admin e quem tem o módulo ICP veem tudo. Gestor de
- * área (comercial com área de atuação, o "Gestor de proposta" de Configurações → Usuários)
- * vê a tela sem os repasses: o servidor tira comissões, captadores e as checagens sobre
- * elas antes de mandar o relatório para o navegador (decisão de 07/12/2026).
+ * Quem vê a tela Indicações e o que vê. Admin e quem tem o módulo ICP veem tudo. Sócio de área (o líder de
+ * cada equipe em `responsaveis.ts`: Leonardo Loureiro, Giancarlo, Wagner, Daniel, Renato e Francisco) vê a
+ * tela sem os repasses e revisa quem indicou os leads da equipe dele. A equipe (Ligia, Lavínia, Henrique…)
+ * não entra (decisão de 07/12/2026). O servidor tira comissões, captadores e as checagens sobre elas antes
+ * de mandar o relatório para o navegador de quem não vê repasses.
  */
-import { normalizePracticeAreaKey } from "@/lib/crm/area-keys-alignment";
-import { CRM_PRACTICE_AREAS } from "@/lib/crm/crm-areas";
 import { categoriaDaPendencia, type RelatorioIndicacoes } from "@/lib/crm/indicacoes/relatorio";
+import { liderDoUsuario } from "@/lib/crm/indicacoes/responsaveis";
 
 export type AcessoIndicacoes = { ver: boolean; repasses: boolean };
 
-const AREAS_DE_ATUACAO = new Set<string>(CRM_PRACTICE_AREAS);
-
-export function ehGestorDeArea(p: { role: string | null | undefined; area: string | null | undefined }): boolean {
-  return p.role === "comercial" && Boolean(p.area && AREAS_DE_ATUACAO.has(normalizePracticeAreaKey(p.area)));
-}
-
-export function acessoIndicacoes(input: { role: string | null | undefined; area: string | null | undefined; temIcp: boolean }): AcessoIndicacoes {
+export function acessoIndicacoes(input: { role: string | null | undefined; nome: string | null | undefined; temIcp: boolean }): AcessoIndicacoes {
   if (input.role === "admin" || input.temIcp) return { ver: true, repasses: true };
-  if (ehGestorDeArea(input)) return { ver: true, repasses: false };
+  if (liderDoUsuario(input.nome)) return { ver: true, repasses: false };
   return { ver: false, repasses: false };
 }
 

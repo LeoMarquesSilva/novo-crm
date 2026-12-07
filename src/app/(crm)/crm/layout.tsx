@@ -36,7 +36,7 @@ export default async function CrmLayout({
     }),
     partnerOnly: isPartnerOnlyEmail(user.email),
     canAccessIcp,
-    canAccessIndicacoes: acessoIndicacoes({ role: profile.role, area: profile.area, temIcp: canAccessIcp }).ver,
+    canAccessIndicacoes: acessoIndicacoes({ role: profile.role, nome: profile.full_name, temIcp: canAccessIcp }).ver,
     modules,
   };
 

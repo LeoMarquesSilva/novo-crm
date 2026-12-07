@@ -64,7 +64,7 @@ async function autorizar() {
   const auth = await requireAuthApi();
   if (!auth.ok) return auth;
   const temIcp = await hasModuleAccess(auth.profile, "icp");
-  if (!acessoIndicacoes({ role: auth.profile.role, area: auth.profile.area, temIcp }).ver) {
+  if (!acessoIndicacoes({ role: auth.profile.role, nome: auth.profile.full_name, temIcp }).ver) {
     return {
       ok: false as const,
       response: NextResponse.json({ ok: false, error: "Sem acesso a Indicações." }, { status: 403 }),

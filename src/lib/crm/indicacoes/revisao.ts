@@ -7,7 +7,7 @@
 import { z } from "zod";
 
 import { normalizePracticeAreaKey } from "@/lib/crm/area-keys-alignment";
-import { nomeDoCliente, partesDoServico, type IndicacaoRelatorio, type IndicacaoStatus, type PessoaTela } from "@/lib/crm/indicacoes/relatorio";
+import { nomeDoCliente, partesDoServico, type IndicacaoRelatorio, type IndicacaoStatus, type PessoaTela, type ResponsavelLead } from "@/lib/crm/indicacoes/relatorio";
 
 export const TIPOS_REVISAO = ["Colaborador", "Ex-colaborador", "Cliente", "Contador", "Consultor", "Fundo", "Outros parceiros"] as const;
 export type TipoRevisao = (typeof TIPOS_REVISAO)[number];
@@ -55,25 +55,24 @@ export function problemaNoNome(nome: string): string | null {
   return null;
 }
 
-/** Empresa, escritório ou fundo: espaços simples e primeira letra maiúscula (siglas ficam como digitadas). */
+/** Empresa, escritório, consultoria ou fundo: sempre em maiúsculas, com espaços simples (pedido de 07/12/2026). */
 export function mascaraOrganizacao(valor: string): string {
-  const v = valor.replace(/\s+/g, " ").replace(/^ /, "");
-  return v.charAt(0).toLocaleUpperCase("pt-BR") + v.slice(1);
+  return valor.replace(/\s+/g, " ").replace(/^ /, "").toLocaleUpperCase("pt-BR");
 }
 
 /** Rótulo do campo de empresa conforme o tipo; null quando não se aplica (gente do escritório). */
 export function campoOrganizacao(tipo: string): { rotulo: string; exemplo: string } | null {
   switch (tipo) {
     case "Contador":
-      return { rotulo: "Escritório de contabilidade", exemplo: "Ex.: Contabilidade Moura" };
+      return { rotulo: "Escritório de contabilidade", exemplo: "Ex.: CONTABILIDADE MOURA" };
     case "Fundo":
-      return { rotulo: "Fundo ou gestora", exemplo: "Ex.: Vinci Partners" };
+      return { rotulo: "Fundo ou gestora", exemplo: "Ex.: VINCI PARTNERS" };
     case "Consultor":
-      return { rotulo: "Consultoria", exemplo: "Ex.: Besten Consultoria" };
+      return { rotulo: "Consultoria", exemplo: "Ex.: BESTEN CONSULTORIA" };
     case "Cliente":
-      return { rotulo: "Empresa (cliente)", exemplo: "Ex.: Grupo Pague Menos" };
+      return { rotulo: "Empresa (cliente)", exemplo: "Ex.: GRUPO PAGUE MENOS" };
     case "Outros parceiros":
-      return { rotulo: "Empresa ou escritório", exemplo: "Ex.: Banco Daycoval" };
+      return { rotulo: "Empresa ou escritório", exemplo: "Ex.: BANCO DAYCOVAL" };
     default:
       return null;
   }
@@ -95,14 +94,14 @@ export function sugestaoInicial(nomeAtual: string): { nome: string; organizacao:
   if (!atual || atual === SEM_NOME_NO_RD) return { nome: "", organizacao: "" };
   const separa = (a: string, b: string) => {
     const [pessoa, empresa] = pareceEmpresa(a) && !pareceEmpresa(b) ? [b, a] : [a, b];
-    return { nome: mascaraNome(pessoa).trim(), organizacao: empresa.trim() };
+    return { nome: mascaraNome(pessoa).trim(), organizacao: mascaraOrganizacao(empresa).trim() };
   };
   const [antes, depois] = atual.split(/\s+[-–]\s+/, 2);
   if (depois) return separa(antes, depois);
   const parenteses = /^(.+?)\s*\((.+)\)$/.exec(atual);
   // "(advogado)", "(colega Wagner Armani)": observação em minúscula, não é a empresa.
   if (parenteses) return /^\p{Ll}/u.test(parenteses[2]) ? { nome: mascaraNome(parenteses[1]).trim(), organizacao: "" } : separa(parenteses[1], parenteses[2]);
-  if (PALAVRAS_DE_EMPRESA.test(normalizaTexto(atual))) return { nome: "", organizacao: atual };
+  if (PALAVRAS_DE_EMPRESA.test(normalizaTexto(atual))) return { nome: "", organizacao: mascaraOrganizacao(atual) };
   return { nome: mascaraNome(atual).trim(), organizacao: "" };
 }
 
@@ -153,7 +152,13 @@ export type LeadRevisao = {
   data: string;
   areas: string[];
   linkRd: string;
+  /** Sócio de área que revisa este lead (null = sem responsável). */
+  responsavel: ResponsavelLead | null;
 };
+
+/** Fila dos leads sem responsável (só os admins veem). */
+export const SEM_RESPONSAVEL = "Sem responsável";
+export const filaDoLead = (l: Pick<LeadRevisao, "responsavel">) => l.responsavel?.equipe ?? SEM_RESPONSAVEL;
 
 export type PessoaRevisao = {
   chave: string;
@@ -167,6 +172,8 @@ export type PessoaRevisao = {
   leads: LeadRevisao[];
   dealIds: string[];
   areas: string[];
+  /** Filas (equipes) dos leads desta pessoa; pode ter mais de uma. */
+  filas: string[];
 };
 
 export function chaveDaPessoa(r: Pick<IndicacaoRelatorio, "dealId" | "indicador">): string {
@@ -194,6 +201,7 @@ export function pessoasParaRevisao(rows: IndicacaoRelatorio[], pessoas: Record<s
         leads: [],
         dealIds: [],
         areas: [],
+        filas: [],
       } satisfies PessoaRevisao);
     if (r.indicador.grafiaRd && r.indicador.grafiaRd !== nome) atual.grafiaRd ??= r.indicador.grafiaRd;
     if (r.indicador.tipoRd && r.indicador.tipoRd !== r.indicador.tipo) atual.tipoRd ??= r.indicador.tipoRd;
@@ -206,7 +214,10 @@ export function pessoasParaRevisao(rows: IndicacaoRelatorio[], pessoas: Record<s
       data: r.dataIndicacao,
       areas,
       linkRd: r.linkRd,
+      responsavel: r.responsavel ?? null,
     });
+    const fila = r.responsavel?.equipe ?? SEM_RESPONSAVEL;
+    if (!atual.filas.includes(fila)) atual.filas.push(fila);
     atual.dealIds.push(r.dealId);
     for (const a of areas) if (!atual.areas.includes(a)) atual.areas.push(a);
     mapa.set(chave, atual);
@@ -294,6 +305,63 @@ export function parecidosPorPessoa(pessoas: PessoaRevisao[]): Map<string, Pessoa
 
 export type OpcaoNome = { nome: string; tipo: TipoRevisao | null; organizacao: string | null; origem: string };
 
+/** Nome sem o que está entre parênteses ("Chiara (contato Daniel Pressatto)" → "Chiara"). */
+const semObservacoes = (s: string) => s.replace(/\s*\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Sugestões prontas, sem digitar: nomes parecidos com o de hoje (`saoParecidos`) que já existem em
+ * outro lugar. Primeiro o que um gestor escreveu para uma pessoa parecida (com tipo e empresa), depois o
+ * nome completo no quadro do RH ("Henrique" → "Henrique Franco Nascimento") e, por fim, a grafia mais
+ * completa da mesma pessoa no RD ("Rafael Sampaio" → "Rafael Denaro de Almeida Sampaio"). Só nomes que
+ * passariam na validação (nome e sobrenome, sem abreviar); sem nome no RD, nada.
+ */
+export function sugestoesParecidas(input: {
+  pessoa: Pick<PessoaRevisao, "chave" | "nomeAtual">;
+  revisoes: RevisaoIndicador[];
+  nomesDoQuadro: string[];
+  pessoas: Pick<PessoaRevisao, "chave" | "nomeAtual">[];
+  euId: string;
+  limite?: number;
+}): OpcaoNome[] {
+  const { pessoa } = input;
+  if (pessoa.chave.startsWith("deal:") || pessoa.nomeAtual === SEM_NOME_NO_RD) return [];
+  // Compara sem as observações entre parênteses: "Chiara (contato Daniel Pressatto)" não é o Daniel.
+  const base = semObservacoes(pessoa.nomeAtual);
+  const palavrasBase = palavrasDoNome(base);
+  const palavrasAtual = palavrasBase.length;
+  // Com nome e sobrenome, só versão mais completa do mesmo nome (todas as palavras de hoje): "Wagner Sotello
+  // Armani" não vira "Wagner José Penereiro Armani". Nome solto ("Henrique") casa pelo primeiro nome.
+  const parecido = (c: string) => {
+    const limpo = semObservacoes(c);
+    if (palavrasAtual < 2) return saoParecidos(base, limpo);
+    const outras = palavrasDoNome(limpo);
+    return palavrasBase.every((w) => outras.includes(w));
+  };
+  const vistos = new Set<string>([normalizaTexto(mascaraNome(pessoa.nomeAtual).trim()), normalizaTexto(mascaraNome(base).trim())]);
+  const out: OpcaoNome[] = [];
+  const adiciona = (o: OpcaoNome, comparar: string[]) => {
+    const nome = mascaraNome(o.nome).trim();
+    const k = normalizaTexto(nome);
+    if (!nome || vistos.has(k) || problemaNoNome(nome) || !comparar.some(parecido)) return;
+    vistos.add(k);
+    out.push({ ...o, nome });
+  };
+  // As revisões desta mesma pessoa já aparecem em "Outros gestores já salvaram".
+  for (const r of input.revisoes) {
+    if (r.nome && r.chave !== pessoa.chave) {
+      const origem = r.autorId === input.euId ? "escrito por você" : `escrito por ${r.autorNome}`;
+      adiciona({ nome: r.nome, tipo: r.tipo, organizacao: r.organizacao, origem }, [r.nome, r.nomeAtual]);
+    }
+  }
+  for (const n of input.nomesDoQuadro) adiciona({ nome: n, tipo: null, organizacao: null, origem: "quadro do RH" }, [n]);
+  // Do RD, só a parte que é nome de pessoa ("Vívian - Dona da Range" → "Vívian") e só grafias tão completas quanto a de hoje.
+  const doRd = input.pessoas
+    .filter((p) => p.chave !== pessoa.chave && palavrasDoNome(semObservacoes(p.nomeAtual)).length >= palavrasAtual)
+    .sort((a, b) => palavrasDoNome(semObservacoes(b.nomeAtual)).length - palavrasDoNome(semObservacoes(a.nomeAtual)).length);
+  for (const p of doRd) adiciona({ nome: sugestaoInicial(p.nomeAtual).nome, tipo: null, organizacao: null, origem: "outra grafia no RD" }, [p.nomeAtual]);
+  return out.slice(0, input.limite ?? 4);
+}
+
 /**
  * Sugestões enquanto se digita o nome: o que os outros gestores já escreveram (com tipo e empresa),
  * os nomes do quadro do RH e os nomes de hoje. Cada palavra digitada precisa ser início de uma palavra da opção.
@@ -343,12 +411,13 @@ const celula = (v: string | number | null | undefined) => {
 
 /** CSV (separador ;) com uma linha por revisão, para consolidar os nomes depois. */
 export function csvDasRevisoes(pessoas: PessoaRevisao[], porPessoa: Map<string, RevisaoIndicador[]>): string {
-  const linhas = [["Nome hoje", "Tipo hoje", "Leads", "Situação", "Nome revisado", "Tipo revisado", "Empresa", "Revisado por", "Em"]];
+  const linhas = [["Nome hoje", "Tipo hoje", "Leads", "Responsável", "Situação", "Nome revisado", "Tipo revisado", "Empresa", "Revisado por", "Em"]];
   const ROTULO: Record<SituacaoRevisao, string> = { falta: "Falta revisar", divergente: "Gestores divergem", revisado: "Revisado", quadro: "Do quadro do RH" };
   for (const p of pessoas) {
     const revisoes = porPessoa.get(p.chave) ?? [];
     const situacao = ROTULO[situacaoDaPessoa(p, revisoes)];
-    const base = [p.nomeAtual, p.tipoAtual, String(p.leads.length), situacao];
+    const responsaveis = [...new Set(p.leads.map((l) => l.responsavel?.lider ?? SEM_RESPONSAVEL))].join(" / ");
+    const base = [p.nomeAtual, p.tipoAtual, String(p.leads.length), responsaveis, situacao];
     if (revisoes.length === 0) linhas.push([...base, "", "", "", "", ""]);
     for (const r of revisoes) linhas.push([...base, r.nome ?? "", r.tipo, r.organizacao ?? "", r.autorNome, r.atualizadoEm]);
   }

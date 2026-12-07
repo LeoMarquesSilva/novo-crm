@@ -433,7 +433,7 @@ export function AppShell({
                 (item) =>
                   (canViewDueDiligence || item.href !== "/crm/due-diligence") &&
                   (canAccessIcp || item.href !== "/crm/icp") &&
-                  // Indicações: admin, módulo ICP ou gestor de área (este sem os repasses).
+                  // Indicações: admin, módulo ICP ou sócio de área (este sem os repasses).
                   (canAccessIndicacoes || item.href !== "/crm/indicacoes"),
               ),
             },

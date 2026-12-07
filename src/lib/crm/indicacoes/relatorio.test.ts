@@ -9,6 +9,7 @@ import {
   mesmaPessoa,
   conversao,
   nomeDeClienteLegivel,
+  grupoDoCliente,
   nomeDoCliente,
   partesDoServico,
   repassesPorFavorecido,
@@ -249,5 +250,15 @@ describe("relatório de indicações", () => {
     expect(categoriaDaPendencia("documento escaneado sem texto, conferir à mão: CONTRATO_ALEXANDRE_ASSINADO.pdf")).toBe("Documento escaneado");
     expect(categoriaDaPendencia("RD sem link do contrato")).toBe("Link do RD");
     expect(categoriaDaPendencia("Não assinado — D4Sign: Aguardando Assinaturas: x.pdf")).toBe("Assinatura");
+  });
+});
+
+describe("nome do cliente com grupo genérico", () => {
+  it("\"Grupo prospect\" não vira o nome do cliente; grupo de verdade continua", () => {
+    expect(nomeDoCliente({ grupo: "Grupo prospect", cliente: "ACREFORT INDUSTRIA E COMERCIO DE RACOES LTDA " })).toBe("ACREFORT INDUSTRIA E COMERCIO DE RACOES LTDA");
+    expect(nomeDoCliente({ grupo: "Grupo Prospect", cliente: "HOPE LTDA" })).toBe("HOPE LTDA");
+    expect(nomeDoCliente({ grupo: "Grupo Metalcore", cliente: "METALCORE INDUSTRIA LTDA" })).toBe("Metalcore");
+    expect(grupoDoCliente("Grupo prospect")).toBeNull();
+    expect(grupoDoCliente(null)).toBeNull();
   });
 });

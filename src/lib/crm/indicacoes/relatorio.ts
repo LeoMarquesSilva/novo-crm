@@ -9,6 +9,9 @@
 
 export type IndicacaoStatus = "Ganho" | "Perdido" | "Em andamento";
 
+/** Quem revisa o lead: a equipe, o sócio de área dela e de onde isso veio ("Solicitado por Ligia Gilberti Lopes (Reestruturação)"). */
+export type ResponsavelLead = { equipe: string; lider: string; motivo: string };
+
 export type DocumentoRef = { nome: string; tipo: string; data: string | null; url: string | null };
 
 export type RepasseFavorecido = { nome: string; tipo: string; valor: number };
@@ -84,6 +87,10 @@ export type IndicacaoRelatorio = {
   areasAnaliseRd: string[];
   captadorRd: string | null;
   solicitanteRd: string | null;
+  /** "Cadastro realizado por" do RD (e-mail ou nome); undefined em cargas antes de 07/12/2026. */
+  cadastradoPorRd?: string | null;
+  /** Sócio de área que revisa este lead (calculado no servidor, `responsaveis.ts`); null = sem responsável. */
+  responsavel?: ResponsavelLead | null;
   linkRd: string;
   pastasSharepoint: string[];
   /** Preenchido no servidor a partir das logos do ICP. */
@@ -151,10 +158,22 @@ export type RelatorioIndicacoes = {
 
 /* ------------------------------------------------------------------ helpers */
 
+/**
+ * Grupos de cadastro que não são o cliente: a carteira junta os prospects num "Grupo prospect" (42 leads
+ * de 42 empresas diferentes em 07/12/2026). Com eles, a tela usa o nome do negócio no RD.
+ */
+const GRUPOS_GENERICOS = new Set(["prospect", "prospects", "lead", "leads", "sem grupo", "a definir"]);
+
+/** Grupo econômico sem "Grupo ", ou null quando não há grupo de verdade. */
+export function grupoDoCliente(grupo: string | null | undefined): string | null {
+  const g = grupo?.replace(/^grupo\s+/i, "").trim();
+  if (!g) return null;
+  return GRUPOS_GENERICOS.has(g.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase()) ? null : g;
+}
+
 /** Nome que a tela mostra: o grupo econômico sem "Grupo ", ou o nome do negócio no RD. */
 export function nomeDoCliente(row: Pick<IndicacaoRelatorio, "grupo" | "cliente">): string {
-  const g = row.grupo?.replace(/^grupo\s+/i, "").trim();
-  return g || row.cliente.trim();
+  return grupoDoCliente(row.grupo) ?? row.cliente.trim();
 }
 
 /** "Cível · Contencioso + Consultivo" → área e natureza. */

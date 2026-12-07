@@ -42,8 +42,14 @@ function fakeBanco(resposta: Resposta) {
   return { from, chamadas };
 }
 
-function gestor(area = "Cível") {
-  mockCrmSession({ role: "comercial", area, appUserId: "app-user-1" });
+/** Sócio de área (o acesso vem do nome no cadastro: `responsaveis.ts`). */
+function gestor(nome = "Giancarlo Zotini") {
+  mockCrmSession({ role: "comercial", area: "Cível", appUserId: "app-user-1" });
+  vi.mocked(requireAuthApi).mockResolvedValue({
+    ok: true,
+    user: { id: "auth-1", email: "gian@bp.com.br" },
+    profile: { id: "app-user-1", auth_user_id: "auth-1", role: "comercial", full_name: nome, avatar_url: null, area: "Cível" },
+  } as never);
   vi.mocked(hasModuleAccess).mockResolvedValue(false);
 }
 
@@ -68,6 +74,12 @@ describe("/api/crm/indicacoes/revisoes", () => {
     vi.mocked(hasModuleAccess).mockResolvedValue(false);
     expect((await GET()).status).toBe(403);
     expect((await put(corpo)).status).toBe(403);
+    expect(createSupabaseAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("a equipe (quem não é sócio de área) não entra", async () => {
+    gestor("Ligia Lopes");
+    expect((await GET()).status).toBe(403);
     expect(createSupabaseAdminClient).not.toHaveBeenCalled();
   });
 
@@ -120,7 +132,7 @@ describe("/api/crm/indicacoes/revisoes", () => {
       deal_ids: ["d1", "d2"],
       nome: "Antônio Pivato",
       tipo: "Consultor",
-      organizacao: "P2 Consultoria",
+      organizacao: "P2 CONSULTORIA",
       autor_id: "app-user-1",
     });
     expect(upsert.args[1]).toEqual({ onConflict: "chave,autor_id" });

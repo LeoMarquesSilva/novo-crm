@@ -11,6 +11,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Banknote, CalendarRange, ChevronDown, C
 import { ClientLogo } from "@/components/crm/client-logo";
 import { CrmSelectContent, CrmSelectItem, CrmSelectValue } from "@/components/crm/crm-select";
 import { Panel, SegmentedTabs, focusRing } from "@/components/crm/icp/icp-primitives";
+import { Button } from "@/components/ui/button";
 import { Select, SelectTrigger } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -186,8 +187,9 @@ export function IndicacoesDashboard({
   usuario: UsuarioRevisao;
 }): JSX.Element {
   // Gestor abre direto na revisão de quem indicou (o que ele veio fazer); os demais, no ranking.
-  const [aba, setAba] = useState<Aba>(usuario.gestor ? "revisao" : "indicadores");
+  const [aba, setAba] = useState<Aba>(usuario.lider ? "revisao" : "indicadores");
   const abas = useMemo(() => ABAS.filter((a) => verRepasses || a.key !== "repasses"), [verRepasses]);
+  const abasRef = useRef<HTMLDivElement>(null);
   const [filtros, setFiltros] = useState<Filtros>(SEM_FILTRO);
   const [detalhe, setDetalhe] = useState<IndicacaoRelatorio | null>(null);
   const [modo, setModo] = useState<ModoValores>("contrato");
@@ -225,9 +227,35 @@ export function IndicacoesDashboard({
   };
   const abaAtual = abas.find((a) => a.key === aba) ?? abas[0];
 
+  const irParaRevisao = () => {
+    setAba("revisao");
+    abasRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
+
   return (
     <TooltipProvider delayDuration={200} skipDelayDuration={150}>
       <div className="space-y-6">
+        {usuario.lider && (
+          <section
+            aria-label="Revisão de quem indica"
+            className="flex flex-col gap-3 rounded-(--radius-v2-xl) border border-brand-gold/50 bg-brand-cream px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-navy">
+                <PenLine className="size-4 text-brand-gold" aria-hidden />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-foreground">Revise quem indicou os leads da sua equipe</p>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">
+                  Combinado na reunião dos sócios: confira o nome, o tipo e a empresa de quem indicou cada lead. Uma pessoa de cada vez, em poucos minutos.
+                </p>
+              </div>
+            </div>
+            <Button type="button" onClick={irParaRevisao} className="shrink-0">
+              Ir para a revisão <ArrowRight className="ml-1.5 size-4" aria-hidden />
+            </Button>
+          </section>
+        )}
         <section aria-label="Contexto, busca e filtros" className="rounded-(--radius-v2-xl) border border-border bg-white">
           {/* Contexto: período, data dos dados e fontes */}
           <div className="flex flex-col gap-3 rounded-t-(--radius-v2-xl) border-b border-border bg-surface-subtle px-4 py-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
@@ -350,8 +378,8 @@ export function IndicacoesDashboard({
         </div>
 
         {/* Abas */}
-        <Tabs value={aba} onValueChange={(v) => setAba(v as Aba)} className="w-full min-w-0 gap-4">
-          <div>
+        <Tabs value={aba} onValueChange={(v) => setAba(v as Aba)} className="w-full min-w-0 scroll-mt-4 gap-4">
+          <div ref={abasRef} className="scroll-mt-4">
             <div className="max-w-full overflow-x-auto overflow-y-hidden border-b border-border">
               <TabsList variant="line" aria-label="Seções de indicações" className="h-auto min-w-max justify-start gap-1 bg-transparent p-0">
                 {abas.map((t) => (

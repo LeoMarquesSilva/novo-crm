@@ -17,6 +17,7 @@ import {
   saoParecidos,
   situacaoDaPessoa,
   sugestaoInicial,
+  sugestoesParecidas,
   type RevisaoIndicador,
 } from "./revisao";
 
@@ -100,24 +101,24 @@ describe("máscara do nome", () => {
     expect(problemaNoNome("Rafael Denaro de Almeida Sampaio")).toBeNull();
   });
 
-  it("empresa: espaços simples e primeira letra maiúscula, sigla como digitada", () => {
-    expect(mascaraOrganizacao("  contabilidade   moura")).toBe("Contabilidade moura");
+  it("empresa: sempre em maiúsculas, com espaços simples", () => {
+    expect(mascaraOrganizacao("  contabilidade   moura")).toBe("CONTABILIDADE MOURA");
     expect(mascaraOrganizacao("KPMG")).toBe("KPMG");
   });
 
   it("sugestão inicial separa a empresa quando dá para ver", () => {
     expect(sugestaoInicial("WAGNER ARMANI")).toEqual({ nome: "Wagner Armani", organizacao: "" });
     expect(sugestaoInicial("Wilson - X2W")).toEqual({ nome: "Wilson", organizacao: "X2W" });
-    expect(sugestaoInicial("B2Con - Wesley")).toEqual({ nome: "Wesley", organizacao: "B2Con" });
-    expect(sugestaoInicial("Rodrigo - Macro")).toEqual({ nome: "Rodrigo", organizacao: "Macro" });
-    expect(sugestaoInicial("Jader - SAGG (Sergio Almeida)")).toEqual({ nome: "Jader", organizacao: "SAGG (Sergio Almeida)" });
-    expect(sugestaoInicial("Marco Reis (W1 Consultoria)")).toEqual({ nome: "Marco Reis", organizacao: "W1 Consultoria" });
-    expect(sugestaoInicial("Adgm Banco S.a.")).toEqual({ nome: "", organizacao: "Adgm Banco S.a." });
+    expect(sugestaoInicial("B2Con - Wesley")).toEqual({ nome: "Wesley", organizacao: "B2CON" });
+    expect(sugestaoInicial("Rodrigo - Macro")).toEqual({ nome: "Rodrigo", organizacao: "MACRO" });
+    expect(sugestaoInicial("Jader - SAGG (Sergio Almeida)")).toEqual({ nome: "Jader", organizacao: "SAGG (SERGIO ALMEIDA)" });
+    expect(sugestaoInicial("Marco Reis (W1 Consultoria)")).toEqual({ nome: "Marco Reis", organizacao: "W1 CONSULTORIA" });
+    expect(sugestaoInicial("Adgm Banco S.a.")).toEqual({ nome: "", organizacao: "ADGM BANCO S.A." });
     expect(sugestaoInicial("Vinicius Sia (advogado)")).toEqual({ nome: "Vinicius Sia", organizacao: "" });
     expect(sugestaoInicial("Luiz Guilherme Maziero (colega Wagner Armani)")).toEqual({ nome: "Luiz Guilherme Maziero", organizacao: "" });
-    expect(sugestaoInicial("Paulo Polato (Favifer)")).toEqual({ nome: "Paulo Polato", organizacao: "Favifer" });
-    expect(sugestaoInicial("Besten Consultoria Empresarial")).toEqual({ nome: "", organizacao: "Besten Consultoria Empresarial" });
-    expect(sugestaoInicial("Vikn Partners")).toEqual({ nome: "", organizacao: "Vikn Partners" });
+    expect(sugestaoInicial("Paulo Polato (Favifer)")).toEqual({ nome: "Paulo Polato", organizacao: "FAVIFER" });
+    expect(sugestaoInicial("Besten Consultoria Empresarial")).toEqual({ nome: "", organizacao: "BESTEN CONSULTORIA EMPRESARIAL" });
+    expect(sugestaoInicial("Vikn Partners")).toEqual({ nome: "", organizacao: "VIKN PARTNERS" });
     expect(sugestaoInicial(SEM_NOME_NO_RD)).toEqual({ nome: "", organizacao: "" });
   });
 });
@@ -128,7 +129,7 @@ describe("corpo do PUT", () => {
   it("aplica a máscara no servidor e aceita só a empresa", () => {
     const ok = corpoRevisaoSchema.parse({ ...base, nome: "antonio   PIVATO", organizacao: " p2 consultoria " });
     expect(ok.nome).toBe("Antonio Pivato");
-    expect(ok.organizacao).toBe("P2 consultoria");
+    expect(ok.organizacao).toBe("P2 CONSULTORIA");
     expect(corpoRevisaoSchema.safeParse({ ...base, nome: null, organizacao: "Vikn Partners" }).success).toBe(true);
   });
 
@@ -213,8 +214,77 @@ describe("nomes parecidos e sugestões", () => {
     const pessoas = pessoasParaRevisao([indicacao({}), indicacao({ dealId: "d2", indicador: { nome: "Henrique", tipo: "Outros parceiros" } })], {});
     const csv = csvDasRevisoes(pessoas, revisoesPorPessoa(pessoas, [revisao({})]));
     const linhas = csv.replace(/^﻿/, "").split("\r\n");
-    expect(linhas[0]).toBe("Nome hoje;Tipo hoje;Leads;Situação;Nome revisado;Tipo revisado;Empresa;Revisado por;Em");
-    expect(linhas[1]).toBe("Antonio Pivato;Consultor;1;Revisado;Antônio Pivato;Consultor;P2 Consultoria;Giancarlo Zotini;2026-12-07T13:00:00Z");
-    expect(linhas[2]).toBe("Henrique;Outros parceiros;1;Falta revisar;;;;;");
+    expect(linhas[0]).toBe("Nome hoje;Tipo hoje;Leads;Responsável;Situação;Nome revisado;Tipo revisado;Empresa;Revisado por;Em");
+    expect(linhas[1]).toBe("Antonio Pivato;Consultor;1;Sem responsável;Revisado;Antônio Pivato;Consultor;P2 Consultoria;Giancarlo Zotini;2026-12-07T13:00:00Z");
+    expect(linhas[2]).toBe("Henrique;Outros parceiros;1;Sem responsável;Falta revisar;;;;;");
+  });
+});
+
+describe("nomes parecidos sugeridos sem digitar", () => {
+  const p = (chave: string, nomeAtual: string) => ({ chave, nomeAtual });
+  const henrique = p("henrique|Outros parceiros", "Henrique");
+  const rafael = p("rafael sampaio|Outros parceiros", "RAFAEL SAMPAIO");
+  const todas = [henrique, rafael, p("rafael denaro de almeida sampaio|Consultor", "Rafael Denaro de Almeida Sampaio"), p("rafa|Cliente", "Rafa"), p("deal:x", SEM_NOME_NO_RD)];
+
+  it("traz o que outro gestor escreveu para uma pessoa parecida, o quadro do RH e a grafia mais completa no RD", () => {
+    const sugestoes = sugestoesParecidas({
+      pessoa: rafael,
+      revisoes: [
+        revisao({ id: "a", chave: "rafael denaro de almeida sampaio|Consultor", nome: "Rafael Denaro Sampaio", tipo: "Consultor", organizacao: "DENARO", autorId: "g2", autorNome: "Ligia Lopes" }),
+        // revisão desta mesma pessoa já aparece em "Outros gestores já salvaram"
+        revisao({ id: "b", chave: "rafael sampaio|Outros parceiros", nome: "Rafael Sampaio Filho", autorId: "g3" }),
+      ],
+      nomesDoQuadro: ["Rafael Denaro de Almeida Sampaio", "Gustavo Bismarchi"],
+      pessoas: todas,
+      euId: "eu",
+    });
+    expect(sugestoes).toEqual([
+      { nome: "Rafael Denaro Sampaio", tipo: "Consultor", organizacao: "DENARO", origem: "escrito por Ligia Lopes" },
+      { nome: "Rafael Denaro de Almeida Sampaio", tipo: null, organizacao: null, origem: "quadro do RH" },
+    ]);
+  });
+
+  it("primeiro nome sozinho ganha o nome completo do RH; nada de nome inválido nem do próprio nome", () => {
+    expect(
+      sugestoesParecidas({ pessoa: henrique, revisoes: [], nomesDoQuadro: ["Henrique Franco Nascimento", "Henrique"], pessoas: todas, euId: "eu" }),
+    ).toEqual([{ nome: "Henrique Franco Nascimento", tipo: null, organizacao: null, origem: "quadro do RH" }]);
+    expect(sugestoesParecidas({ pessoa: p("deal:x", SEM_NOME_NO_RD), revisoes: [], nomesDoQuadro: ["Henrique Franco Nascimento"], pessoas: todas, euId: "eu" })).toEqual([]);
+  });
+
+  it("grafia do RD só quando é pelo menos tão completa quanto a de hoje", () => {
+    const longo = p("rafael denaro de almeida sampaio|Consultor", "Rafael Denaro de Almeida Sampaio");
+    expect(sugestoesParecidas({ pessoa: rafael, revisoes: [], nomesDoQuadro: [], pessoas: todas, euId: "eu" }).map((s) => s.nome)).toEqual([
+      "Rafael Denaro de Almeida Sampaio",
+    ]);
+    expect(sugestoesParecidas({ pessoa: longo, revisoes: [], nomesDoQuadro: [], pessoas: todas, euId: "eu" })).toEqual([]);
+  });
+});
+
+describe("nomes parecidos: observações e grafias com traço", () => {
+  const p = (chave: string, nomeAtual: string) => ({ chave, nomeAtual });
+  it("ignora o que está entre parênteses e usa só o nome da pessoa", () => {
+    const chiara = p("chiara|Outros parceiros", "Chiara (contato Daniel Pressatto)");
+    expect(sugestoesParecidas({ pessoa: chiara, revisoes: [], nomesDoQuadro: ["Daniel Pressatto Fernandes"], pessoas: [chiara], euId: "eu" })).toEqual([]);
+    const sotello = p("wagner sotello armani|Outros parceiros", "Wagner Sotello Armani");
+    const maziero = p("luiz|Outros parceiros", "Luiz Guilherme Maziero (colega Wagner Armani)");
+    expect(sugestoesParecidas({ pessoa: sotello, revisoes: [], nomesDoQuadro: [], pessoas: [sotello, maziero], euId: "eu" })).toEqual([]);
+    const besten = p("besten - jackson|Consultor", "Besten - Jackson");
+    const jackson = p("jackson da besten|Consultor", "Jackson da Besten");
+    expect(sugestoesParecidas({ pessoa: besten, revisoes: [], nomesDoQuadro: [], pessoas: [besten, jackson], euId: "eu" }).map((s) => s.nome)).toEqual(["Jackson da Besten"]);
+    const vivian = p("vivian|Cliente", "Vivian");
+    const vivianTraco = p("vivian - dona|Cliente", "Vívian - Dona da Range e da Credvalue");
+    expect(sugestoesParecidas({ pessoa: vivian, revisoes: [], nomesDoQuadro: [], pessoas: [vivian, vivianTraco], euId: "eu" })).toEqual([]);
+  });
+});
+
+describe("nomes parecidos: com nome e sobrenome, só versão mais completa", () => {
+  const p = (chave: string, nomeAtual: string) => ({ chave, nomeAtual });
+  it("não troca uma pessoa por outra com sobrenome parecido", () => {
+    const sotello = p("wagner sotello armani|Outros parceiros", "Wagner Sotello Armani");
+    expect(sugestoesParecidas({ pessoa: sotello, revisoes: [], nomesDoQuadro: ["Wagner José Penereiro Armani"], pessoas: [sotello], euId: "eu" })).toEqual([]);
+    const armani = p("wagner armani|Colaborador", "Wagner Armani");
+    expect(sugestoesParecidas({ pessoa: armani, revisoes: [], nomesDoQuadro: ["Wagner José Penereiro Armani"], pessoas: [armani], euId: "eu" }).map((s) => s.nome)).toEqual([
+      "Wagner José Penereiro Armani",
+    ]);
   });
 });

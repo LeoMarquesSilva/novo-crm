@@ -5,20 +5,20 @@ import { CrmPageHeader } from "@/components/crm/crm-page-header";
 import { IndicacoesDashboard } from "@/components/crm/indicacoes/indicacoes-dashboard";
 import { requireAuth } from "@/lib/auth/server";
 import { hasModuleAccess } from "@/lib/auth/module-access";
-import { acessoIndicacoes, ehGestorDeArea, semRepasses } from "@/lib/crm/indicacoes/acesso";
+import { acessoIndicacoes, semRepasses } from "@/lib/crm/indicacoes/acesso";
 import { carregarRelatorioIndicacoes } from "@/lib/crm/indicacoes/carregar-relatorio";
-import { areaCanonica } from "@/lib/crm/indicacoes/revisao";
+import { liderDoUsuario } from "@/lib/crm/indicacoes/responsaveis";
 import type { RelatorioIndicacoes } from "@/lib/crm/indicacoes/relatorio";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Quem indicou cada cliente, o que foi contratado e os repasses. Admin e módulo ICP veem tudo;
- * gestor de área vê sem os repasses (tirados aqui, antes de ir para o navegador) e revisa quem indicou.
+ * Quem indicou cada cliente, o que foi contratado e os repasses. Admin e módulo ICP veem tudo; sócio de área
+ * vê sem os repasses (tirados aqui, antes de ir para o navegador) e revisa quem indicou os leads da equipe dele.
  */
 export default async function IndicacoesPage() {
   const { profile } = await requireAuth("/crm/indicacoes");
-  const acesso = acessoIndicacoes({ role: profile.role, area: profile.area, temIcp: await hasModuleAccess(profile, "icp") });
+  const acesso = acessoIndicacoes({ role: profile.role, nome: profile.full_name, temIcp: await hasModuleAccess(profile, "icp") });
   if (!acesso.ver) {
     redirect("/crm");
   }
@@ -32,7 +32,7 @@ export default async function IndicacoesPage() {
     error = err instanceof Error ? err.message : "Não foi possível carregar o relatório de indicações.";
   }
 
-  const gestor = ehGestorDeArea(profile);
+  const lider = liderDoUsuario(profile.full_name);
   return (
     <div className="space-y-6">
       <CrmPageHeader
@@ -49,7 +49,7 @@ export default async function IndicacoesPage() {
         relatorio={relatorio}
         error={error}
         verRepasses={acesso.repasses}
-        usuario={{ appUserId: profile.id, nome: profile.full_name, area: profile.area ? areaCanonica(profile.area) : null, gestor }}
+        usuario={{ appUserId: profile.id, nome: profile.full_name, equipe: lider?.equipe ?? null, lider: Boolean(lider) }}
       />
     </div>
   );

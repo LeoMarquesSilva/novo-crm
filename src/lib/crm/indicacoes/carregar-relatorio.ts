@@ -1,7 +1,9 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { carregarLogosPorNomeDeGrupo } from "@/lib/crm/logo-cliente-server";
 import { carregarEquipe, type PessoaEquipe } from "@/lib/crm/indicacoes/fotos-equipe";
-import { clientesDaDescricao, type IndicacaoRelatorio, type MotivoRepasse, type PessoaTela, type RelatorioIndicacoes, type RepasseRelatorio } from "@/lib/crm/indicacoes/relatorio";
+import { criarBuscaDeColaborador, responsavelDoLead } from "@/lib/crm/indicacoes/responsaveis";
+import { getOrqestraiColaboradoresLocal } from "@/lib/orqestrai/client";
+import { clientesDaDescricao, grupoDoCliente, type IndicacaoRelatorio, type MotivoRepasse, type PessoaTela, type RelatorioIndicacoes, type RepasseRelatorio } from "@/lib/crm/indicacoes/relatorio";
 
 /**
  * Lê a carga mais recente do relatório de indicações (tabelas `relatorio_indicacoes*`, só service role)
@@ -46,7 +48,7 @@ export async function carregarRelatorioIndicacoes(): Promise<RelatorioIndicacoes
   if (error) throw new Error(`Falha ao ler o relatório de indicações: ${error.message}`);
   if (!carga) return null;
 
-  const [linhas, repasses, logoDoGrupo, equipe] = await Promise.all([
+  const [linhas, repasses, logoDoGrupo, equipe, quadro] = await Promise.all([
     lerTudo((from, to) =>
       supabase.from("relatorio_indicacoes").select("dados").eq("carga_id", carga.id).order("deal_id").range(from, to),
     ),
@@ -60,11 +62,18 @@ export async function carregarRelatorioIndicacoes(): Promise<RelatorioIndicacoes
     ),
     carregarLogosPorNomeDeGrupo(supabase),
     carregarEquipe(supabase),
+    // Equipe (departamento do RH) de quem solicitou/cadastrou: decide o sócio de área que revisa o lead.
+    getOrqestraiColaboradoresLocal(supabase),
   ]);
+  const acharColaborador = criarBuscaDeColaborador(
+    quadro.map((c) => ({ nome: c.fullName, email: c.email, departamento: c.department, ativo: c.isActive })),
+  );
 
   const indicacoes = linhas.map((linha) => {
     const dados = linha.dados as unknown as IndicacaoRelatorio;
-    return { ...dados, logoUrl: logoDoGrupo(dados.grupo) };
+    // "Grupo prospect" não é o cliente: sem grupo de verdade, nada de logo pelo grupo.
+    const grupo = grupoDoCliente(dados.grupo);
+    return { ...dados, logoUrl: grupo ? logoDoGrupo(dados.grupo) : null, responsavel: responsavelDoLead(dados, acharColaborador) };
   });
   const repassesTela: RepasseRelatorio[] = repasses.map((r) => {
     const extra = r.dados as DadosRepasse;

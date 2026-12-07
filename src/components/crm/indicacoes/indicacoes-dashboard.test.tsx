@@ -17,8 +17,8 @@ import type { IndicacaoRelatorio, RelatorioIndicacoes } from "@/lib/crm/indicaco
 
 vi.setConfig({ testTimeout: 20_000 });
 
-const ADMIN: UsuarioRevisao = { appUserId: "admin-1", nome: "Admin", area: null, gestor: false };
-const GESTOR: UsuarioRevisao = { appUserId: "gestor-1", nome: "Giancarlo Zotini", area: "Cível", gestor: true };
+const ADMIN: UsuarioRevisao = { appUserId: "admin-1", nome: "Admin", equipe: null, lider: false };
+const GESTOR: UsuarioRevisao = { appUserId: "gestor-1", nome: "Giancarlo Zotini", equipe: "Cível", lider: true };
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true, eu: "gestor-1", revisoes: [] }), { status: 200 })));
@@ -61,6 +61,7 @@ function indicacao(over: Partial<IndicacaoRelatorio>): IndicacaoRelatorio {
     solicitanteRd: null,
     linkRd: "https://crm.rdstation.com/app/deals/d1",
     pastasSharepoint: [],
+    responsavel: { equipe: "Cível", lider: "Giancarlo Zotini", motivo: "Solicitado por Giancarlo Murta Zotini (Cível)" },
     ...over,
   };
 }
@@ -105,6 +106,7 @@ test("no ranking, quem não trouxe cliente mostra o nome do lead e a situação 
 });
 
 test("gestor de área vê a tela sem repasses e abre na revisão de quem indica", async () => {
+  window.localStorage.setItem("crm:tour-revisao-indicacoes:v1:gestor-1", "1");
   const user = userEvent.setup();
   render(
     <IndicacoesDashboard
@@ -118,19 +120,26 @@ test("gestor de área vê a tela sem repasses e abre na revisão de quem indica"
   // sem a aba nem o número de repasses
   expect(screen.queryByRole("tab", { name: /Repasses/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/Repasses pagos/)).not.toBeInTheDocument();
-  // abre na revisão, filtrada pela área do gestor
+  // aviso no topo leva à revisão, que já abre na área do gestor
+  expect(screen.getByText("Revise quem indicou os leads da sua equipe")).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: /Revisar quem indica/, selected: true })).toBeInTheDocument();
-  expect(await screen.findByRole("article", { name: "Quem indicou: Antonio Pivato" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Revisão de Antonio Pivato" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Wagner Sotello, Outros parceiros/ })).toBeInTheDocument();
 
   // no ranking, a coluna de repasses some
   await user.click(screen.getByRole("tab", { name: "Quem indica" }));
   const tabela = screen.getByRole("heading", { name: "Ranking de quem indica" }).closest("section")!.querySelector("table")!;
   expect(within(tabela).queryByRole("columnheader", { name: /Repasses/ })).not.toBeInTheDocument();
   expect(within(tabela).getByRole("columnheader", { name: /Honorários/ })).toBeInTheDocument();
+
+  // o botão do aviso volta para a revisão
+  await user.click(screen.getByRole("button", { name: /Ir para a revisão/ }));
+  expect(screen.getByRole("tab", { name: /Revisar quem indica/, selected: true })).toBeInTheDocument();
 });
 
 test("admin continua vendo a aba e o número de repasses", () => {
   render(<IndicacoesDashboard error={null} usuario={ADMIN} relatorio={relatorio([indicacao({})])} />);
+  expect(screen.queryByText("Revise quem indicou os leads da sua equipe")).not.toBeInTheDocument();
   expect(screen.getByRole("tab", { name: /Repasses/ })).toBeInTheDocument();
   expect(screen.getByText(/Repasses pagos/)).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "Quem indica", selected: true })).toBeInTheDocument();

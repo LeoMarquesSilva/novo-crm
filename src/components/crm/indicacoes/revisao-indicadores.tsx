@@ -2,16 +2,34 @@
 
 /**
  * Aba "Revisar quem indica" (/crm/indicacoes): cada gestor de área confere quem indicou os leads
- * da área dele e corrige nome (nome e sobrenome, com máscara), tipo e empresa/escritório/fundo.
- * As revisões ficam em `indicacao_revisoes` (uma por pessoa × gestor) e chegam aos outros na hora
- * pelo Realtime; quem já foi salvo por outro gestor aparece como sugestão. O RD não é alterado.
+ * da área dele e corrige nome (nome e sobrenome, com máscara), tipo e empresa (sempre em maiúsculas).
+ * Fila de revisão: a lista de pessoas à esquerda e o painel da pessoa escolhida à direita, com
+ * "Salvar e próxima". As revisões ficam em `indicacao_revisoes` (uma por pessoa × gestor) e chegam
+ * aos outros na hora pelo Realtime, como sugestão. O RD não é alterado. Tour em `revisao-tour.tsx`.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Check, CircleAlert, CircleCheck, Download, ExternalLink, Loader2, Radio, Search, Undo2, UsersRound } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  CircleAlert,
+  CircleCheck,
+  Compass,
+  Download,
+  ExternalLink,
+  Loader2,
+  Radio,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Undo2,
+  UsersRound,
+} from "lucide-react";
 
 import { ClientLogo } from "@/components/crm/client-logo";
 import { CrmSelectContent, CrmSelectItem, CrmSelectValue } from "@/components/crm/crm-select";
-import { Panel, SegmentedTabs, focusRing } from "@/components/crm/icp/icp-primitives";
+import { SegmentedTabs, focusRing } from "@/components/crm/icp/icp-primitives";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger } from "@/components/ui/select";
@@ -31,20 +49,25 @@ import {
   pessoasParaRevisao,
   problemaNoNome,
   revisoesPorPessoa,
+  SEM_RESPONSAVEL,
   situacaoDaPessoa,
   sugestaoInicial,
+  sugestoesParecidas,
   type OpcaoNome,
   type PessoaRevisao,
   type RevisaoIndicador,
   type SituacaoRevisao,
   type TipoRevisao,
 } from "@/lib/crm/indicacoes/revisao";
+import { LIDERES } from "@/lib/crm/indicacoes/responsaveis";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { AJUDA_REVISAO } from "./indicacoes-ajuda";
 import { Ajuda, ComDica, PessoaAvatar, StatusPill, TipoIndicacaoTag, dataBr, plural } from "./indicacoes-ui";
+import { TourRevisao, tourRevisaoJaVisto } from "./revisao-tour";
 
-export type UsuarioRevisao = { appUserId: string; nome: string | null; area: string | null; gestor: boolean };
+/** `equipe`: fila do sócio de área logado (null para admin, que vê todas). */
+export type UsuarioRevisao = { appUserId: string; nome: string | null; equipe: string | null; lider: boolean };
 
 /* ------------------------------------------------------------------ dados ao vivo */
 
@@ -56,7 +79,7 @@ type EstadoRevisoes = {
   aoVivo: boolean;
 };
 
-/** Revisões de todos os gestores: carrega pela API e recarrega quando o Realtime avisa (reserva: a cada 30 s). */
+/** Revisões de todos os gestores: carrega pela API e recarrega quando o Realtime avisa (reservas: a cada 30 s e ao voltar para a aba). */
 function useRevisoes() {
   const [estado, setEstado] = useState<EstadoRevisoes>({ carregando: true, revisoes: [], migracaoPendente: false, erro: null, aoVivo: false });
 
@@ -91,16 +114,23 @@ function useRevisoes() {
         void carregar();
       }, 250);
     };
+    // Nome único por montagem: duas montagens seguidas (Strict Mode, recarga da página) com o mesmo
+    // tópico faziam a saída do canal velho derrubar o novo, e o aviso de quem salvou se perdia.
     const canal = supabase
-      .channel("indicacao-revisoes")
+      .channel(`indicacao-revisoes-${globalThis.crypto.randomUUID()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "indicacao_revisoes" }, agenda)
       .subscribe((status) => setEstado((e) => ({ ...e, aoVivo: status === "SUBSCRIBED" })));
     const intervalo = setInterval(() => {
       if (document.visibilityState === "visible") void carregar();
     }, 30_000);
+    const aoVoltar = () => {
+      if (document.visibilityState === "visible") agenda();
+    };
+    document.addEventListener("visibilitychange", aoVoltar);
     return () => {
       if (espera) clearTimeout(espera);
       clearInterval(intervalo);
+      document.removeEventListener("visibilitychange", aoVoltar);
       void supabase.removeChannel(canal);
     };
   }, [carregar]);
@@ -119,8 +149,10 @@ function useRevisoes() {
 /* ------------------------------------------------------------------ aba */
 
 type FiltroSituacao = "afazer" | SituacaoRevisao | "todas";
-const TODAS_AREAS = "__todas__";
-const POR_PAGINA = 20;
+const TODAS_FILAS = "__todas__";
+const liderDaFila = (fila: string) => LIDERES.find((l) => l.equipe === fila)?.nome ?? null;
+const primeiroNome = (nome: string) => nome.split(" ")[0];
+const POR_PAGINA = 40;
 
 const ROTULO_SITUACAO: Record<SituacaoRevisao, string> = {
   falta: "Falta revisar",
@@ -139,6 +171,8 @@ function casaSituacao(s: SituacaoRevisao, f: FiltroSituacao, euSalvei: boolean, 
   return s === f;
 }
 
+const nomeNaTela = (p: PessoaRevisao) => (p.chave.startsWith("deal:") ? `Sem nome no RD · ${p.leads[0]?.cliente ?? ""}` : p.nomeAtual);
+
 export function AbaRevisao({
   rows,
   pessoas,
@@ -154,27 +188,33 @@ export function AbaRevisao({
   const todas = useMemo(() => pessoasParaRevisao(rows, pessoas), [rows, pessoas]);
   const porPessoa = useMemo(() => revisoesPorPessoa(todas, revisoes), [todas, revisoes]);
   const parecidos = useMemo(() => parecidosPorPessoa(todas), [todas]);
-  const areas = useMemo(() => [...new Set(todas.flatMap((p) => p.areas))].sort((a, b) => a.localeCompare(b, "pt-BR")), [todas]);
+  // Filas na ordem das equipes; "Sem responsável" por último.
+  const filas = useMemo(() => {
+    const usadas = new Set(todas.flatMap((p) => p.filas));
+    return [...LIDERES.map((l) => l.equipe).filter((e) => usadas.has(e)), ...(usadas.has(SEM_RESPONSAVEL) ? [SEM_RESPONSAVEL] : [])];
+  }, [todas]);
   const nomesDoQuadro = useMemo(
     () => [...new Set(Object.values(pessoas).filter((p) => p.colaborador && p.nomeCompleto).map((p) => p.nomeCompleto as string))],
     [pessoas],
   );
   const nomesDeHoje = useMemo(() => todas.map((p) => p.nomeAtual), [todas]);
 
-  const [area, setArea] = useState<string>(() => (usuario.area && areas.includes(usuario.area) ? usuario.area : TODAS_AREAS));
+  const [fila, setFila] = useState<string>(() => usuario.equipe ?? TODAS_FILAS);
   const [filtro, setFiltro] = useState<FiltroSituacao>("afazer");
   const [busca, setBusca] = useState("");
   const [limite, setLimite] = useState(POR_PAGINA);
+  const [escolhida, setEscolhida] = useState<string | null>(null);
   // Quem o gestor mexeu nesta visita continua na lista mesmo se sair do filtro (não "some" ao salvar).
   const [mexidas, setMexidas] = useState<Set<string>>(() => new Set());
   const marcaMexida = useCallback((chave: string) => setMexidas((s) => (s.has(chave) ? s : new Set(s).add(chave))), []);
+  const [tour, setTour] = useState(false);
 
-  const daArea = useMemo(() => (area === TODAS_AREAS ? todas : todas.filter((p) => p.areas.includes(area))), [todas, area]);
-  const situacoes = useMemo(() => new Map(daArea.map((p) => [p.chave, situacaoDaPessoa(p, porPessoa.get(p.chave) ?? [])])), [daArea, porPessoa]);
+  const daArea = useMemo(() => (fila === TODAS_FILAS ? todas : todas.filter((p) => p.filas.includes(fila))), [todas, fila]);
   const euSalvei = useCallback(
     (p: PessoaRevisao) => (porPessoa.get(p.chave) ?? []).some((r) => r.autorId === usuario.appUserId),
     [porPessoa, usuario.appUserId],
   );
+  const situacoes = useMemo(() => new Map(daArea.map((p) => [p.chave, situacaoDaPessoa(p, porPessoa.get(p.chave) ?? [])])), [daArea, porPessoa]);
   const contagem = useMemo(() => {
     const c: Record<SituacaoRevisao | "afazer", number> = { falta: 0, divergente: 0, revisado: 0, quadro: 0, afazer: 0 };
     for (const p of daArea) {
@@ -194,9 +234,47 @@ export function AbaRevisao({
       ),
     [daArea, mexidas, situacoes, filtro, q, euSalvei],
   );
+  const atual = visiveis.find((p) => p.chave === escolhida) ?? visiveis[0] ?? null;
+  const indice = atual ? visiveis.indexOf(atual) : -1;
+  const parecidasDoAtual = useMemo(
+    () => (atual ? sugestoesParecidas({ pessoa: atual, revisoes, nomesDoQuadro, pessoas: todas, euId: usuario.appUserId }) : []),
+    [atual, revisoes, nomesDoQuadro, todas, usuario.appUserId],
+  );
   const minhas = revisoes.filter((r) => r.autorId === usuario.appUserId).length;
   const prontas = contagem.revisado + contagem.quadro;
   const total = daArea.length;
+  const rotuloArea = fila === TODAS_FILAS ? "no escritório" : fila === SEM_RESPONSAVEL ? "sem responsável" : `na fila de ${liderDaFila(fila) ?? fila}`;
+
+  // Tour automático na primeira visita (por usuário); depois, pelo botão "Ver tour".
+  useEffect(() => {
+    if (carregando || tourRevisaoJaVisto(usuario.appUserId)) return;
+    const t = window.setTimeout(() => setTour(true), 500);
+    return () => window.clearTimeout(t);
+  }, [carregando, usuario.appUserId]);
+
+  const escolher = (chave: string) => {
+    setEscolhida(chave);
+    const i = visiveis.findIndex((p) => p.chave === chave);
+    if (i >= limite) setLimite(i + 1);
+  };
+  const irPara = (delta: number) => {
+    const p = visiveis[indice + delta];
+    if (p) escolher(p.chave);
+  };
+  // "Pode ser a mesma pessoa" leva à outra, mesmo que esteja fora do filtro ou da área.
+  const abrirOutra = (chave: string) => {
+    if (!visiveis.some((p) => p.chave === chave)) {
+      setFiltro("todas");
+      setBusca("");
+      if (!daArea.some((p) => p.chave === chave)) setFila(TODAS_FILAS);
+    }
+    marcaMexida(chave);
+    setEscolhida(chave);
+  };
+  const mudaFiltro = (f: FiltroSituacao) => {
+    setFiltro(f);
+    setLimite(POR_PAGINA);
+  };
 
   const baixarCsv = () => {
     const blob = new Blob([csvDasRevisoes(daArea, porPessoa)], { type: "text/csv;charset=utf-8" });
@@ -208,157 +286,267 @@ export function AbaRevisao({
     URL.revokeObjectURL(url);
   };
 
+  const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
+
   return (
-    <div className="space-y-4">
-      <Panel
-        title="Revise quem indicou os leads"
-        description="Confira o nome, o tipo e a empresa de quem indicou. Salve o que estiver certo ou corrigido; o que os outros gestores salvam aparece na hora."
-        info={AJUDA_REVISAO.situacao.texto}
-        action={
-          <div className="flex items-center gap-2">
-            <ComDica dica={AJUDA_REVISAO.aoVivo}>
-              <span
-                className={cn(
-                  "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium",
-                  aoVivo ? "border-success-border bg-success-bg text-success-text" : "border-border bg-neutral-50 text-muted-foreground",
-                )}
-              >
-                <Radio className={cn("size-3.5", aoVivo && "animate-pulse")} aria-hidden />
-                {aoVivo ? "Ao vivo" : "Conectando…"}
-              </span>
-            </ComDica>
-            <Button type="button" variant="outline" size="sm" onClick={baixarCsv} disabled={carregando || migracaoPendente}>
-              <Download className="mr-1.5 size-3.5" aria-hidden />
-              Baixar CSV
-            </Button>
-          </div>
-        }
-      >
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-          <div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-sm text-foreground">
-                <strong className="text-2xl font-bold tabular-nums">{prontas}</strong>
-                <span className="text-muted-foreground"> de {plural(total, "pessoa", "pessoas")} {area === TODAS_AREAS ? "no escritório" : `em ${area}`} já conferidas</span>
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Você salvou {plural(minhas, "revisão", "revisões")} · {contagem.divergente > 0 ? `${plural(contagem.divergente, "divergência", "divergências")} entre gestores` : "nenhuma divergência"}
-              </p>
-            </div>
-            <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-neutral-100" aria-hidden>
-              <span className="bg-success-text/80" style={{ width: `${total ? (contagem.revisado / total) * 100 : 0}%` }} />
-              <span className="bg-interactive-300" style={{ width: `${total ? (contagem.quadro / total) * 100 : 0}%` }} />
-              <span className="bg-warning-text/70" style={{ width: `${total ? (contagem.divergente / total) * 100 : 0}%` }} />
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1">
-              <Select value={area} onValueChange={(v) => { setArea(v == null ? TODAS_AREAS : String(v)); setLimite(POR_PAGINA); }}>
-                <SelectTrigger size="sm" aria-label="Área dos leads" className="min-w-[200px] bg-white text-[13px]">
-                  <span className="shrink-0 text-muted-foreground">Área:</span>
-                  <CrmSelectValue value={area} labels={{ [TODAS_AREAS]: "Todas", ...Object.fromEntries(areas.map((a) => [a, a])) }} className="font-medium" />
-                </SelectTrigger>
-                <CrmSelectContent>
-                  <CrmSelectItem value={TODAS_AREAS}>Todas as áreas</CrmSelectItem>
-                  {areas.map((a) => (
-                    <CrmSelectItem key={a} value={a}>
-                      <PracticeAreaIconBadge area={a} size="xs" />
-                      {a}
-                      {a === usuario.area && <span className="ml-auto pl-4 text-xs text-muted-foreground">sua área</span>}
-                    </CrmSelectItem>
-                  ))}
-                </CrmSelectContent>
-              </Select>
-              <Ajuda dica={AJUDA_REVISAO.area} />
-            </span>
-            <label className="relative">
-              <span className="sr-only">Buscar pessoa ou cliente</span>
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input value={busca} onChange={(e) => { setBusca(e.target.value); setLimite(POR_PAGINA); }} placeholder="Buscar pessoa ou cliente" className="h-9 w-[220px] pl-8 text-[13px]" />
-            </label>
+    <section aria-label="Revisão de quem indica" className="overflow-hidden rounded-(--radius-v2-xl) border border-border bg-white">
+      {/* Cabeçalho e progresso */}
+      <div className="flex flex-col gap-4 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+        <div data-tour="progresso" className="min-w-0 flex-1 lg:max-w-xl">
+          <h2 className="text-base font-semibold text-foreground">Revise quem indicou os leads</h2>
+          <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-[13px] text-muted-foreground">
+            <strong className="text-xl font-bold tabular-nums text-foreground">{prontas}</strong>
+            de {plural(total, "pessoa", "pessoas")} {rotuloArea} já conferidas
+            <span aria-hidden>·</span>
+            você salvou {plural(minhas, "revisão", "revisões")}
+          </p>
+          <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-neutral-100" aria-hidden>
+            <span className="bg-success-text/80" style={{ width: pct(contagem.revisado) }} />
+            <span className="bg-interactive-300" style={{ width: pct(contagem.quadro) }} />
+            <span className="bg-warning-text/70" style={{ width: pct(contagem.divergente) }} />
           </div>
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-1.5">
-          <SegmentedTabs<FiltroSituacao>
-            label="Mostrar"
-            value={filtro}
-            onChange={(v) => { setFiltro(v); setLimite(POR_PAGINA); }}
-            options={[
-              { key: "afazer", label: `A fazer por você (${contagem.afazer})` },
-              { key: "falta", label: `Falta revisar (${contagem.falta})` },
-              { key: "divergente", label: `Divergentes (${contagem.divergente})` },
-              { key: "revisado", label: `Revisadas (${contagem.revisado})` },
-              { key: "quadro", label: `Do quadro do RH (${contagem.quadro})` },
-              { key: "todas", label: `Todas (${total})` },
-            ]}
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <ComDica dica={AJUDA_REVISAO.aoVivo}>
+            <span
+              data-tour="aovivo"
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium",
+                aoVivo ? "border-success-border bg-success-bg text-success-text" : "border-border bg-neutral-50 text-muted-foreground",
+              )}
+            >
+              <Radio className={cn("size-3.5", aoVivo && "animate-pulse")} aria-hidden />
+              {aoVivo ? "Ao vivo" : "Conectando…"}
+            </span>
+          </ComDica>
+          <Button type="button" variant="outline" size="sm" onClick={() => setTour(true)}>
+            <Compass className="mr-1.5 size-3.5" aria-hidden />
+            Ver tour
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={baixarCsv} disabled={carregando || migracaoPendente}>
+            <Download className="mr-1.5 size-3.5" aria-hidden />
+            Baixar CSV
+          </Button>
+        </div>
+      </div>
+
+      {/* Fila (responsável), busca e situação */}
+      <div data-tour="filtros" className="flex flex-col gap-3 border-t border-border bg-surface-subtle px-5 py-3 xl:flex-row xl:items-center">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1">
+            <Select
+              value={fila}
+              onValueChange={(v) => {
+                setFila(v == null ? TODAS_FILAS : String(v));
+                setLimite(POR_PAGINA);
+              }}
+            >
+              <SelectTrigger size="sm" aria-label="Fila do responsável" className="h-9 min-w-[260px] bg-white text-[13px]">
+                <span className="shrink-0 text-muted-foreground">Fila:</span>
+                <CrmSelectValue
+                  value={fila}
+                  labels={{ [TODAS_FILAS]: "Todas", ...Object.fromEntries(filas.map((f) => [f, liderDaFila(f) ? `${f} · ${liderDaFila(f)}` : f])) }}
+                  className="font-medium"
+                />
+              </SelectTrigger>
+              <CrmSelectContent>
+                <CrmSelectItem value={TODAS_FILAS}>Todas as filas</CrmSelectItem>
+                {filas.map((f) => (
+                  <CrmSelectItem key={f} value={f}>
+                    <span className="flex min-w-0 flex-col">
+                      <span>{f}</span>
+                      {liderDaFila(f) && <span className="text-xs text-muted-foreground">{liderDaFila(f)}</span>}
+                    </span>
+                    {f === usuario.equipe && <span className="ml-auto pl-4 text-xs text-muted-foreground">sua fila</span>}
+                  </CrmSelectItem>
+                ))}
+              </CrmSelectContent>
+            </Select>
+            <Ajuda dica={AJUDA_REVISAO.fila} />
+          </span>
+          <label className="relative">
+            <span className="sr-only">Buscar pessoa ou cliente</span>
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              value={busca}
+              onChange={(e) => {
+                setBusca(e.target.value);
+                setLimite(POR_PAGINA);
+              }}
+              placeholder="Buscar pessoa ou cliente"
+              className="h-9 w-[230px] bg-white pl-8 text-[13px]"
+            />
+          </label>
+        </div>
+        <div className="flex min-w-0 items-center gap-1 xl:ml-auto">
+          <div className="min-w-0 overflow-x-auto">
+            <SegmentedTabs<FiltroSituacao>
+              label="Mostrar"
+              value={filtro}
+              onChange={mudaFiltro}
+              options={[
+                { key: "afazer", label: `A fazer por você (${contagem.afazer})` },
+                { key: "divergente", label: `Divergentes (${contagem.divergente})` },
+                { key: "revisado", label: `Revisadas (${contagem.revisado})` },
+                { key: "quadro", label: `Do RH (${contagem.quadro})` },
+                { key: "todas", label: `Todas (${total})` },
+              ]}
+            />
+          </div>
           <Ajuda dica={AJUDA_REVISAO.situacao} />
         </div>
-      </Panel>
+      </div>
 
       {migracaoPendente && (
-        <p role="alert" className="rounded-(--radius-v2-lg) border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-text">
+        <p role="alert" className="border-t border-warning-border bg-warning-bg px-5 py-3 text-sm text-warning-text">
           A tabela das revisões ainda não foi criada no banco. Dá para conferir os nomes, mas salvar só funciona depois que ela for criada.
         </p>
       )}
       {erro && !migracaoPendente && (
-        <p role="alert" className="rounded-(--radius-v2-lg) border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text">
+        <p role="alert" className="border-t border-danger-border bg-danger-bg px-5 py-3 text-sm text-danger-text">
           {erro}
         </p>
       )}
 
+      {/* Fila: lista + painel da pessoa */}
       {carregando ? (
-        <p className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
+        <p className="flex items-center gap-2 border-t border-border px-5 py-8 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" aria-hidden /> Carregando as revisões…
         </p>
       ) : visiveis.length === 0 ? (
-        <div className="flex flex-col items-center rounded-(--radius-v2-xl) border border-border bg-white px-4 py-10 text-center">
+        <div className="flex flex-col items-center border-t border-border px-4 py-12 text-center">
           <CircleCheck className="size-6 text-success-text" aria-hidden />
-          <p className="mt-2 text-sm font-semibold text-foreground">{filtro === "afazer" ? "Nada a fazer aqui." : "Ninguém com esses filtros."}</p>
+          <p className="mt-2 text-sm font-semibold text-foreground">{filtro === "afazer" ? "Você já revisou todo mundo daqui." : "Ninguém com esses filtros."}</p>
           <p className="mt-1 text-[13px] text-muted-foreground">Troque a área ou o filtro para ver as outras pessoas.</p>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {visiveis.slice(0, limite).map((p) => (
-            <li key={p.chave}>
-              <CartaoPessoa
-                pessoa={p}
-                pessoaTela={pessoas[p.nomeAtual]}
-                situacao={situacoes.get(p.chave) ?? "falta"}
-                revisoes={porPessoa.get(p.chave) ?? []}
-                todasRevisoes={revisoes}
-                parecidos={parecidos.get(p.chave) ?? []}
-                usuario={usuario}
-                nomesDoQuadro={nomesDoQuadro}
-                nomesDeHoje={nomesDeHoje}
-                bloqueado={migracaoPendente}
-                onAbrirLead={onAbrirLead}
-                onMexeu={marcaMexida}
-                onSalvo={aplicar}
-                onDesfeito={remover}
-                onMigracaoPendente={marcarMigracaoPendente}
-              />
-            </li>
-          ))}
-        </ul>
+        <div className="grid border-t border-border lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
+          <ListaPessoas
+            pessoas={visiveis}
+            limite={limite}
+            situacoes={situacoes}
+            porPessoa={porPessoa}
+            euId={usuario.appUserId}
+            pessoasTela={pessoas}
+            escolhida={atual?.chave ?? null}
+            onEscolher={escolher}
+            onMais={() => setLimite((n) => n + POR_PAGINA)}
+          />
+          {atual && (
+            <PainelPessoa
+              key={atual.chave}
+              pessoa={atual}
+              pessoaTela={pessoas[atual.nomeAtual]}
+              situacao={situacoes.get(atual.chave) ?? "falta"}
+              revisoes={porPessoa.get(atual.chave) ?? []}
+              todasRevisoes={revisoes}
+              parecidos={parecidos.get(atual.chave) ?? []}
+              nomesParecidos={parecidasDoAtual}
+              usuario={usuario}
+              nomesDoQuadro={nomesDoQuadro}
+              nomesDeHoje={nomesDeHoje}
+              bloqueado={migracaoPendente}
+              posicao={{ indice, total: visiveis.length }}
+              onAnterior={indice > 0 ? () => irPara(-1) : null}
+              onProxima={indice < visiveis.length - 1 ? () => irPara(1) : null}
+              onAbrirLead={onAbrirLead}
+              onAbrirOutra={abrirOutra}
+              onMexeu={marcaMexida}
+              onSalvo={aplicar}
+              onDesfeito={remover}
+              onMigracaoPendente={marcarMigracaoPendente}
+            />
+          )}
+        </div>
       )}
-      {visiveis.length > limite && (
-        <div className="flex justify-center">
-          <Button type="button" variant="outline" onClick={() => setLimite((n) => n + POR_PAGINA)}>
-            Mostrar mais {Math.min(POR_PAGINA, visiveis.length - limite)} de {visiveis.length - limite}
-          </Button>
+
+      <TourRevisao aberto={tour} usuarioId={usuario.appUserId} onFechar={() => setTour(false)} />
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ lista */
+
+function IconeSituacao({ situacao, euSalvei }: { situacao: SituacaoRevisao; euSalvei: boolean }) {
+  if (situacao === "divergente") return <CircleAlert className="size-4 shrink-0 text-warning-text" aria-hidden />;
+  if (euSalvei || situacao === "revisado") return <CircleCheck className="size-4 shrink-0 text-success-text" aria-hidden />;
+  if (situacao === "quadro") return <ShieldCheck className="size-4 shrink-0 text-interactive-600" aria-hidden />;
+  return <Circle className="size-4 shrink-0 text-neutral-300" aria-hidden />;
+}
+
+function ListaPessoas({
+  pessoas,
+  limite,
+  situacoes,
+  porPessoa,
+  euId,
+  pessoasTela,
+  escolhida,
+  onEscolher,
+  onMais,
+}: {
+  pessoas: PessoaRevisao[];
+  limite: number;
+  situacoes: Map<string, SituacaoRevisao>;
+  porPessoa: Map<string, RevisaoIndicador[]>;
+  euId: string;
+  pessoasTela: Record<string, PessoaTela>;
+  escolhida: string | null;
+  onEscolher: (chave: string) => void;
+  onMais: () => void;
+}) {
+  return (
+    <div data-tour="lista" className="min-w-0 border-b border-border lg:border-b-0 lg:border-r">
+      <p className="px-4 pb-1 pt-3 text-xs font-medium text-muted-foreground">{plural(pessoas.length, "pessoa nesta lista", "pessoas nesta lista")}</p>
+      <ul aria-label="Pessoas para revisar" className="max-h-[360px] space-y-0.5 overflow-y-auto px-2 pb-2 lg:max-h-[680px]">
+        {pessoas.slice(0, limite).map((p) => {
+          const situacao = situacoes.get(p.chave) ?? "falta";
+          const minha = (porPessoa.get(p.chave) ?? []).some((r) => r.autorId === euId);
+          const ativa = p.chave === escolhida;
+          const nome = nomeNaTela(p);
+          return (
+            <li key={p.chave}>
+              <button
+                type="button"
+                aria-current={ativa ? "true" : undefined}
+                aria-label={`${nome}, ${p.tipoAtual}, ${plural(p.leads.length, "lead", "leads")}, ${ROTULO_SITUACAO[situacao]}${minha ? ", salva por você" : ""}`}
+                onClick={() => onEscolher(p.chave)}
+                className={cn(
+                  "flex w-full items-center gap-2.5 rounded-(--radius-v2-md) px-2.5 py-2 text-left transition-colors",
+                  ativa ? "bg-interactive-50 ring-1 ring-inset ring-interactive-300" : "hover:bg-neutral-50",
+                  focusRing,
+                )}
+              >
+                <PessoaAvatar nome={p.chave.startsWith("deal:") ? "?" : p.nomeAtual} tipo={p.tipoAtual} pessoa={pessoasTela[p.nomeAtual]} tamanho={32} />
+                <span className="min-w-0 flex-1">
+                  <span className={cn("block truncate text-[13px] font-semibold", ativa ? "text-interactive-700" : "text-foreground")}>{nome}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {p.tipoAtual} · {plural(p.leads.length, "lead", "leads")}
+                  </span>
+                </span>
+                <IconeSituacao situacao={situacao} euSalvei={minha} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {pessoas.length > limite && (
+        <div className="border-t border-border px-4 py-2">
+          <button type="button" onClick={onMais} className={cn("text-[13px] font-medium text-interactive-700 hover:underline", focusRing)}>
+            Mostrar mais {Math.min(POR_PAGINA, pessoas.length - limite)} (faltam {pessoas.length - limite})
+          </button>
         </div>
       )}
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ cartão de uma pessoa */
+/* ------------------------------------------------------------------ painel da pessoa */
 
 type Formulario = { nome: string; tipo: TipoRevisao | ""; organizacao: string; soEmpresa: boolean };
 
 function formularioInicial(pessoa: PessoaRevisao, minha: RevisaoIndicador | undefined): Formulario {
-  if (minha) return { nome: minha.nome ?? "", tipo: minha.tipo, organizacao: minha.organizacao ?? "", soEmpresa: !minha.nome };
+  if (minha) return { nome: minha.nome ?? "", tipo: minha.tipo, organizacao: mascaraOrganizacao(minha.organizacao ?? ""), soEmpresa: !minha.nome };
   const s = sugestaoInicial(pessoa.nomeAtual);
   return {
     nome: s.nome,
@@ -385,19 +573,25 @@ const horaBr = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: BR_TIMEZONE });
 
 const MAX_LEADS = 4;
+const ROTULO = "mb-1.5 flex items-center gap-1 text-[13px] font-semibold text-foreground";
 
-function CartaoPessoa({
+function PainelPessoa({
   pessoa,
   pessoaTela,
   situacao,
   revisoes,
   todasRevisoes,
   parecidos,
+  nomesParecidos,
   usuario,
   nomesDoQuadro,
   nomesDeHoje,
   bloqueado,
+  posicao,
+  onAnterior,
+  onProxima,
   onAbrirLead,
+  onAbrirOutra,
   onMexeu,
   onSalvo,
   onDesfeito,
@@ -409,11 +603,17 @@ function CartaoPessoa({
   revisoes: RevisaoIndicador[];
   todasRevisoes: RevisaoIndicador[];
   parecidos: PessoaRevisao[];
+  /** Nomes parecidos com o de hoje, prontos para usar com um clique (`sugestoesParecidas`). */
+  nomesParecidos: OpcaoNome[];
   usuario: UsuarioRevisao;
   nomesDoQuadro: string[];
   nomesDeHoje: string[];
   bloqueado: boolean;
+  posicao: { indice: number; total: number };
+  onAnterior: (() => void) | null;
+  onProxima: (() => void) | null;
   onAbrirLead: (dealId: string) => void;
+  onAbrirOutra: (chave: string) => void;
   onMexeu: (chave: string) => void;
   onSalvo: (r: RevisaoIndicador) => void;
   onDesfeito: (chave: string, autorId: string) => void;
@@ -427,6 +627,8 @@ function CartaoPessoa({
   const [erro, setErro] = useState<string | null>(null);
   const [todosLeads, setTodosLeads] = useState(false);
   const idBase = useId();
+  const semNome = pessoa.chave.startsWith("deal:");
+  const nome = nomeNaTela(pessoa);
 
   const muda = (parcial: Partial<Formulario>) => {
     setForm((f) => ({ ...f, ...parcial }));
@@ -463,9 +665,12 @@ function CartaoPessoa({
       });
       const body = (await res.json().catch(() => null)) as { ok?: boolean; revisao?: RevisaoIndicador; error?: string; migrationPending?: boolean; ref?: string } | null;
       if (res.ok && body?.ok && body.revisao) {
+        // A pessoa continua na lista (com o visto) mesmo saindo do filtro "A fazer".
+        onMexeu(pessoa.chave);
         onSalvo(body.revisao);
         setForm(formularioInicial(pessoa, body.revisao));
         setTocado(false);
+        onProxima?.();
         return;
       }
       if (body?.migrationPending) onMigracaoPendente();
@@ -485,6 +690,7 @@ function CartaoPessoa({
       const res = await fetch(`/api/crm/indicacoes/revisoes?chave=${encodeURIComponent(pessoa.chave)}`, { method: "DELETE" });
       const body = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (res.ok && body?.ok) {
+        onMexeu(pessoa.chave);
         onDesfeito(minha.chave, minha.autorId);
         setForm(formularioInicial(pessoa, undefined));
         return;
@@ -498,242 +704,304 @@ function CartaoPessoa({
   }
 
   const usar = (r: Pick<RevisaoIndicador, "nome" | "tipo" | "organizacao">) =>
-    muda({ nome: r.nome ?? "", tipo: r.tipo, organizacao: r.organizacao ?? "", soEmpresa: !r.nome });
+    muda({ nome: r.nome ?? "", tipo: r.tipo, organizacao: mascaraOrganizacao(r.organizacao ?? ""), soEmpresa: !r.nome });
 
   const leads = todosLeads ? pessoa.leads : pessoa.leads.slice(0, MAX_LEADS);
-  const semNome = pessoa.chave.startsWith("deal:");
 
   return (
-    <article
-      aria-label={semNome ? `Lead ${pessoa.leads[0]?.cliente ?? ""} sem quem indicou` : `Quem indicou: ${pessoa.nomeAtual}`}
-      className={cn(
-        "grid gap-4 rounded-(--radius-v2-xl) border bg-white p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-6",
-        situacao === "divergente" ? "border-warning-border" : "border-border",
-      )}
-    >
-      {/* Quem é hoje e os leads */}
-      <div className="min-w-0">
-        <div className="flex items-start gap-3">
+    <section aria-label={`Revisão de ${nome}`} className="min-w-0 px-5 py-4 sm:px-6">
+      {/* Quem é */}
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <PessoaAvatar nome={semNome ? "?" : pessoa.nomeAtual} tipo={pessoa.tipoAtual} pessoa={pessoaTela} tamanho={40} />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <p className="min-w-0 break-words text-[15px] font-semibold leading-snug text-foreground">{semNome ? "RD sem o nome de quem indicou" : pessoa.nomeAtual}</p>
+              <h3 className="min-w-0 break-words text-base font-semibold leading-6 text-foreground">{semNome ? "O RD não tem o nome de quem indicou" : pessoa.nomeAtual}</h3>
               <TipoIndicacaoTag tipo={pessoa.tipoAtual} />
             </div>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Hoje no relatório
-              {pessoa.grafiaRd && <> · no RD está “{pessoa.grafiaRd}”</>}
+            <p className="text-xs text-muted-foreground">
+              Como está hoje no relatório
+              {pessoa.grafiaRd && <> · no RD: “{pessoa.grafiaRd}”</>}
               {pessoa.tipoRd && <> · tipo no RD: {pessoa.tipoRd}</>}
             </p>
           </div>
+        </div>
+        <div className="flex items-center gap-2">
           <ComDica dica={AJUDA_REVISAO.situacao}>
-            <span className={cn("inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-semibold", SELO[situacao])}>
+            <span className={cn("inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full border px-2 text-xs font-semibold", SELO[situacao])}>
               {situacao === "divergente" ? <CircleAlert className="size-3" aria-hidden /> : situacao === "falta" ? null : <Check className="size-3" aria-hidden />}
               {ROTULO_SITUACAO[situacao]}
             </span>
           </ComDica>
+          <span className="flex items-center rounded-(--radius-v2-md) border border-border">
+            <button
+              type="button"
+              onClick={onAnterior ?? undefined}
+              disabled={!onAnterior}
+              aria-label="Pessoa anterior"
+              className={cn("inline-flex size-8 items-center justify-center text-neutral-600 hover:bg-neutral-50 disabled:opacity-40", focusRing)}
+            >
+              <ChevronLeft className="size-4" aria-hidden />
+            </button>
+            <span className="px-1.5 text-xs tabular-nums text-muted-foreground">
+              {posicao.indice + 1} de {posicao.total}
+            </span>
+            <button
+              type="button"
+              onClick={onProxima ?? undefined}
+              disabled={!onProxima}
+              aria-label="Próxima pessoa"
+              className={cn("inline-flex size-8 items-center justify-center text-neutral-600 hover:bg-neutral-50 disabled:opacity-40", focusRing)}
+            >
+              <ChevronRight className="size-4" aria-hidden />
+            </button>
+          </span>
+        </div>
+      </div>
+
+      {/* Leads que ela indicou */}
+      <div data-tour="leads" className="mt-4">
+        <p className={ROTULO}>
+          {semNome ? "Lead" : `Leads indicados (${pessoa.leads.length})`} <Ajuda dica={AJUDA_REVISAO.leads} />
+        </p>
+        <ul className="divide-y divide-border rounded-(--radius-v2-md) border border-border">
+          {leads.map((l) => (
+            <li key={l.dealId} className="flex items-center gap-2 px-2 py-1.5">
+              <button
+                type="button"
+                onClick={() => onAbrirLead(l.dealId)}
+                className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-(--radius-v2-sm) px-1 py-0.5 text-left hover:bg-neutral-50", focusRing)}
+              >
+                <ClientLogo name={l.cliente} logoUrl={l.logoUrl} size={24} />
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{l.cliente}</span>
+                <span className="hidden shrink-0 items-center gap-0.5 md:inline-flex">
+                  {l.areas.slice(0, 3).map((a) => (
+                    <PracticeAreaIconBadge key={a} area={a} size="xs" />
+                  ))}
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dataBr(l.data)}</span>
+              </button>
+              <ComDica dica={{ titulo: l.responsavel ? `Fila de ${l.responsavel.lider}` : SEM_RESPONSAVEL, texto: l.responsavel ? `Por quê: ${l.responsavel.motivo}.` : "Ninguém de uma equipe de área solicitou, cadastrou ou captou este lead. Os admins veem na fila Sem responsável." }}>
+                <span className={cn("hidden shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium sm:inline", l.responsavel ? "border-border bg-neutral-50 text-neutral-600" : "border-warning-border bg-warning-bg text-warning-text")}>
+                  {l.responsavel ? primeiroNome(l.responsavel.lider) : "sem responsável"}
+                </span>
+              </ComDica>
+              <StatusPill status={l.status} />
+              <a
+                href={l.linkRd}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Abrir ${l.cliente} no RD`}
+                className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-(--radius-v2-md) text-muted-foreground hover:bg-neutral-100 hover:text-foreground", focusRing)}
+              >
+                <ExternalLink className="size-3.5" aria-hidden />
+              </a>
+            </li>
+          ))}
+        </ul>
+        {pessoa.leads.length > MAX_LEADS && (
+          <button type="button" onClick={() => setTodosLeads((v) => !v)} className={cn("mt-1.5 text-xs font-medium text-interactive-700 hover:underline", focusRing)}>
+            {todosLeads ? "Mostrar menos" : `Ver os outros ${pessoa.leads.length - MAX_LEADS}`}
+          </button>
+        )}
+      </div>
+
+      {/* Formulário */}
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void salvar();
+        }}
+        className="mt-5 space-y-4 border-t border-border pt-4"
+      >
+        <div data-tour="nome">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor={`${idBase}-nome`} className={ROTULO}>
+              Nome e sobrenome de quem indicou <Ajuda dica={AJUDA_REVISAO.nome} />
+            </label>
+            <label className="mb-1.5 flex cursor-pointer items-center gap-1.5 text-[13px] text-neutral-600">
+              <input type="checkbox" checked={form.soEmpresa} onChange={(e) => muda({ soEmpresa: e.target.checked })} className="size-4 accent-interactive-600" />
+              Só sei a empresa
+              <Ajuda dica={AJUDA_REVISAO.soEmpresa} />
+            </label>
+          </div>
+          <CampoNome
+            id={`${idBase}-nome`}
+            valor={form.nome}
+            desativado={form.soEmpresa}
+            invalido={tocado && Boolean(problemaNome)}
+            opcoes={(texto) => opcoesDeNome({ texto, revisoes: todasRevisoes, nomesDoQuadro, nomesDeHoje, euId: usuario.appUserId })}
+            onChange={(v) => muda({ nome: v })}
+            onEscolher={(o) => muda({ nome: o.nome, ...(o.tipo ? { tipo: o.tipo } : {}), ...(o.organizacao ? { organizacao: mascaraOrganizacao(o.organizacao) } : {}) })}
+            onBlur={() => setTocado(true)}
+          />
+          {tocado && problemaNome ? (
+            <p className="mt-1 text-xs text-danger-text">{problemaNome}</p>
+          ) : (
+            !form.soEmpresa && <p className="mt-1 text-xs text-muted-foreground">Sem abreviar. Comece a digitar para ver nomes já usados.</p>
+          )}
+          {!form.soEmpresa && nomesParecidos.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-neutral-600">
+                Nomes parecidos <Ajuda dica={AJUDA_REVISAO.nomesParecidos} />
+              </span>
+              {nomesParecidos.map((s) => {
+                const emUso = normalizaTexto(s.nome) === normalizaTexto(form.nome);
+                return (
+                  <button
+                    key={`${s.nome}-${s.origem}`}
+                    type="button"
+                    aria-pressed={emUso}
+                    aria-label={`Usar ${s.nome} (${s.origem})`}
+                    onClick={() =>
+                      muda({ nome: s.nome, ...(s.tipo ? { tipo: s.tipo } : {}), ...(s.organizacao ? { organizacao: mascaraOrganizacao(s.organizacao) } : {}) })
+                    }
+                    className={cn(
+                      "inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                      emUso
+                        ? "border-success-border bg-success-bg text-success-text"
+                        : "border-interactive-300 bg-interactive-50 text-interactive-700 hover:bg-interactive-100",
+                      focusRing,
+                    )}
+                  >
+                    {emUso ? <Check className="size-3 shrink-0" aria-hidden /> : <Sparkles className="size-3 shrink-0" aria-hidden />}
+                    <span className="truncate font-medium">{s.nome}</span>
+                    <span className="shrink-0 opacity-70">· {s.origem}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        <div className="mt-3">
-          <p className="mb-1.5 flex items-center gap-1 text-xs font-medium text-muted-foreground">
-            {plural(pessoa.leads.length, "lead indicado", "leads indicados")} <Ajuda dica={AJUDA_REVISAO.leads} />
+        <div data-tour="tipo-empresa" className={cn("grid gap-4", mostraOrg && "sm:grid-cols-2")}>
+          <div>
+            <p className={ROTULO}>
+              Tipo <Ajuda dica={AJUDA_REVISAO.tipo} />
+            </p>
+            <Select value={form.tipo || null} onValueChange={(v) => v && ehTipoRevisao(String(v)) && muda({ tipo: String(v) as TipoRevisao })}>
+              <SelectTrigger aria-label={`Tipo de ${nome}`} className={cn("h-10 w-full bg-white text-sm", tocado && problemaTipo && "border-danger-text")}>
+                <CrmSelectValue value={form.tipo} labels={Object.fromEntries(TIPOS_REVISAO.map((t) => [t, t]))} placeholder="Escolha o tipo" />
+              </SelectTrigger>
+              <CrmSelectContent>
+                {TIPOS_REVISAO.map((t) => (
+                  <CrmSelectItem key={t} value={t}>
+                    {t}
+                  </CrmSelectItem>
+                ))}
+              </CrmSelectContent>
+            </Select>
+            {tocado && problemaTipo && <p className="mt-1 text-xs text-danger-text">{problemaTipo}</p>}
+          </div>
+          {mostraOrg && (
+            <div>
+              <label htmlFor={`${idBase}-org`} className={ROTULO}>
+                {campoOrg?.rotulo ?? "Empresa"}
+                {!form.soEmpresa && <span className="font-normal text-muted-foreground">(se souber)</span>}
+                <Ajuda dica={AJUDA_REVISAO.organizacao} />
+              </label>
+              <Input
+                id={`${idBase}-org`}
+                value={form.organizacao}
+                maxLength={120}
+                placeholder={campoOrg?.exemplo ?? "Ex.: NOME DA EMPRESA"}
+                onChange={(e) => muda({ organizacao: mascaraOrganizacao(e.target.value) })}
+                aria-invalid={tocado && Boolean(problemaOrg)}
+                className="h-10 bg-white text-sm uppercase placeholder:normal-case"
+              />
+              {tocado && problemaOrg && <p className="mt-1 text-xs text-danger-text">{problemaOrg}</p>}
+            </div>
+          )}
+        </div>
+
+        {erro && (
+          <p role="alert" className="rounded-(--radius-v2-md) border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
+            {erro}
           </p>
-          <ul className="space-y-1">
-            {leads.map((l) => (
-              <li key={l.dealId} className="flex items-center gap-2">
+        )}
+
+        <div data-tour="salvar" className="flex flex-wrap items-center justify-between gap-3">
+          {minha && salvo ? (
+            <p className="flex items-center gap-1.5 text-[13px] text-success-text">
+              <CircleCheck className="size-4" aria-hidden /> Salvo por você em {horaBr(minha.atualizadoEm)}
+            </p>
+          ) : (
+            <p className="text-[13px] text-muted-foreground">{minha ? "Você mudou algo: salve de novo." : "Está certo? Salve mesmo assim, para contar como conferido."}</p>
+          )}
+          <div className="flex items-center gap-2">
+            {minha && (
+              <Button type="button" variant="ghost" size="sm" onClick={desfazer} disabled={salvando || bloqueado}>
+                <Undo2 className="mr-1 size-3.5" aria-hidden /> Desfazer
+              </Button>
+            )}
+            <Button type="submit" disabled={salvando || bloqueado || (Boolean(minha) && salvo)}>
+              {salvando ? <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden /> : <Check className="mr-1.5 size-4" aria-hidden />}
+              {salvando ? "Salvando…" : onProxima ? "Salvar e ir para a próxima" : "Salvar"}
+            </Button>
+          </div>
+        </div>
+      </form>
+
+      {/* O que os outros gestores salvaram */}
+      {outras.length > 0 && (
+        <div className="mt-5 border-t border-border pt-4">
+          <p className={ROTULO}>
+            {situacao === "divergente" ? "Os gestores escreveram diferente" : "Outros gestores já salvaram"} <Ajuda dica={AJUDA_REVISAO.sugestoes} />
+          </p>
+          <ul className="divide-y divide-border rounded-(--radius-v2-md) border border-border">
+            {outras.map((r) => {
+              const igual = r.nome === (form.soEmpresa ? null : form.nome.trim()) && r.tipo === form.tipo && (r.organizacao ?? "") === form.organizacao.trim();
+              return (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span className="min-w-0 text-[13px]">
+                    <strong className="font-semibold text-foreground">{r.nome ?? r.organizacao}</strong>
+                    <span className="text-muted-foreground">
+                      {" "}· {r.tipo}
+                      {r.nome && r.organizacao ? ` · ${r.organizacao}` : ""}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {r.autorNome} · {horaBr(r.atualizadoEm)}
+                    </span>
+                  </span>
+                  {igual ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-success-text">
+                      <Check className="size-3" aria-hidden /> Igual ao seu
+                    </span>
+                  ) : (
+                    <Button type="button" variant="outline" size="sm" onClick={() => usar(r)} disabled={bloqueado}>
+                      Usar esta
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {/* Pode ser a mesma pessoa */}
+      {parecidos.length > 0 && (
+        <div className="mt-5 border-t border-border pt-4">
+          <p className={ROTULO}>
+            <UsersRound className="size-4 text-muted-foreground" aria-hidden /> Pode ser a mesma pessoa <Ajuda dica={AJUDA_REVISAO.parecidos} />
+          </p>
+          <ul className="flex flex-wrap gap-1.5">
+            {parecidos.slice(0, 6).map((o) => (
+              <li key={o.chave}>
                 <button
                   type="button"
-                  onClick={() => onAbrirLead(l.dealId)}
-                  className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-(--radius-v2-md) px-1.5 py-1 text-left hover:bg-neutral-50", focusRing)}
+                  onClick={() => onAbrirOutra(o.chave)}
+                  className={cn("inline-flex items-center gap-1 rounded-full border border-border bg-white px-2.5 py-1 text-xs text-neutral-700 hover:border-interactive-300 hover:bg-interactive-50", focusRing)}
                 >
-                  <ClientLogo name={l.cliente} logoUrl={l.logoUrl} size={24} />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{l.cliente}</span>
-                  <span className="hidden shrink-0 items-center gap-0.5 sm:inline-flex">
-                    {l.areas.slice(0, 3).map((a) => (
-                      <PracticeAreaIconBadge key={a} area={a} size="xs" />
-                    ))}
-                  </span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dataBr(l.data)}</span>
+                  {o.nomeAtual} <span className="text-muted-foreground">· {o.tipoAtual} · {plural(o.leads.length, "lead", "leads")}</span>
                 </button>
-                <StatusPill status={l.status} />
-                <a
-                  href={l.linkRd}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={`Abrir ${l.cliente} no RD`}
-                  className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-(--radius-v2-md) text-muted-foreground hover:bg-neutral-100 hover:text-foreground", focusRing)}
-                >
-                  <ExternalLink className="size-3.5" aria-hidden />
-                </a>
               </li>
             ))}
           </ul>
-          {pessoa.leads.length > MAX_LEADS && (
-            <button type="button" onClick={() => setTodosLeads((v) => !v)} className={cn("mt-1 text-xs font-medium text-interactive-700 hover:underline", focusRing)}>
-              {todosLeads ? "Mostrar menos" : `Ver os outros ${pessoa.leads.length - MAX_LEADS}`}
-            </button>
-          )}
         </div>
-
-        {parecidos.length > 0 && (
-          <div className="mt-3 rounded-(--radius-v2-md) border border-dashed border-border bg-surface-subtle px-3 py-2">
-            <p className="flex items-center gap-1 text-xs font-medium text-neutral-700">
-              <UsersRound className="size-3.5" aria-hidden /> Pode ser a mesma pessoa <Ajuda dica={AJUDA_REVISAO.parecidos} />
-            </p>
-            <ul className="mt-1 flex flex-wrap gap-1.5">
-              {parecidos.slice(0, 5).map((o) => (
-                <li key={o.chave} className="inline-flex items-center gap-1 rounded-full border border-border bg-white px-2 py-0.5 text-xs text-neutral-700">
-                  {o.nomeAtual} <span className="text-muted-foreground">· {o.tipoAtual} · {plural(o.leads.length, "lead", "leads")}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-
-      {/* Formulário do gestor */}
-      <div className="min-w-0 rounded-(--radius-v2-lg) border border-border bg-surface-subtle p-3 sm:p-4">
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            void salvar();
-          }}
-          className="space-y-3"
-        >
-          <div>
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <label htmlFor={`${idBase}-nome`} className="flex items-center gap-1 text-xs font-semibold text-neutral-700">
-                Nome e sobrenome <Ajuda dica={AJUDA_REVISAO.nome} />
-              </label>
-              <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={form.soEmpresa}
-                  onChange={(e) => muda({ soEmpresa: e.target.checked })}
-                  className="size-3.5 accent-[var(--color-interactive-600,#2563eb)]"
-                />
-                Só sei a empresa
-                <Ajuda dica={AJUDA_REVISAO.soEmpresa} />
-              </label>
-            </div>
-            <CampoNome
-              id={`${idBase}-nome`}
-              valor={form.nome}
-              desativado={form.soEmpresa}
-              invalido={tocado && Boolean(problemaNome)}
-              opcoes={(texto) => opcoesDeNome({ texto, revisoes: todasRevisoes, nomesDoQuadro, nomesDeHoje, euId: usuario.appUserId })}
-              onChange={(nome) => muda({ nome })}
-              onEscolher={(o) => muda({ nome: o.nome, ...(o.tipo ? { tipo: o.tipo } : {}), ...(o.organizacao ? { organizacao: o.organizacao } : {}) })}
-              onBlur={() => setTocado(true)}
-            />
-            {tocado && problemaNome && <p className="mt-1 text-xs text-danger-text">{problemaNome}</p>}
-          </div>
-
-          <div className={cn("grid gap-3", mostraOrg && "sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]")}>
-            <div>
-              <p className="mb-1 flex items-center gap-1 text-xs font-semibold text-neutral-700">
-                Tipo <Ajuda dica={AJUDA_REVISAO.tipo} />
-              </p>
-              <Select value={form.tipo || null} onValueChange={(v) => v && ehTipoRevisao(String(v)) && muda({ tipo: String(v) as TipoRevisao })}>
-                <SelectTrigger aria-label={`Tipo de ${pessoa.nomeAtual}`} className={cn("h-9 w-full bg-white text-[13px]", tocado && problemaTipo && "border-danger-text")}>
-                  <CrmSelectValue value={form.tipo} labels={Object.fromEntries(TIPOS_REVISAO.map((t) => [t, t]))} placeholder="Escolha o tipo" />
-                </SelectTrigger>
-                <CrmSelectContent>
-                  {TIPOS_REVISAO.map((t) => (
-                    <CrmSelectItem key={t} value={t}>
-                      {t}
-                    </CrmSelectItem>
-                  ))}
-                </CrmSelectContent>
-              </Select>
-              {tocado && problemaTipo && <p className="mt-1 text-xs text-danger-text">{problemaTipo}</p>}
-            </div>
-            {mostraOrg && (
-              <div>
-                <label htmlFor={`${idBase}-org`} className="mb-1 flex items-center gap-1 text-xs font-semibold text-neutral-700">
-                  {campoOrg?.rotulo ?? "Empresa"} {!form.soEmpresa && <span className="font-normal text-muted-foreground">(se souber)</span>}
-                  <Ajuda dica={AJUDA_REVISAO.organizacao} />
-                </label>
-                <Input
-                  id={`${idBase}-org`}
-                  value={form.organizacao}
-                  maxLength={120}
-                  placeholder={campoOrg?.exemplo ?? "Nome da empresa"}
-                  onChange={(e) => muda({ organizacao: mascaraOrganizacao(e.target.value) })}
-                  aria-invalid={tocado && Boolean(problemaOrg)}
-                  className="h-9 bg-white text-[13px]"
-                />
-                {tocado && problemaOrg && <p className="mt-1 text-xs text-danger-text">{problemaOrg}</p>}
-              </div>
-            )}
-          </div>
-
-          {erro && (
-            <p role="alert" className="rounded-(--radius-v2-md) border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text">
-              {erro}
-            </p>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {minha && salvo ? (
-              <p className="flex items-center gap-1.5 text-xs text-success-text">
-                <CircleCheck className="size-3.5" aria-hidden /> Salvo por você em {horaBr(minha.atualizadoEm)}
-              </p>
-            ) : (
-              <p className="text-xs text-muted-foreground">{minha ? "Você mudou algo: salve de novo." : "Confira e salve, mesmo que esteja certo."}</p>
-            )}
-            <div className="flex items-center gap-1.5">
-              {minha && (
-                <Button type="button" variant="ghost" size="sm" onClick={desfazer} disabled={salvando || bloqueado}>
-                  <Undo2 className="mr-1 size-3.5" aria-hidden /> Desfazer
-                </Button>
-              )}
-              <Button type="submit" size="sm" disabled={salvando || bloqueado || (Boolean(minha) && salvo)}>
-                {salvando ? <Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden /> : <Check className="mr-1.5 size-3.5" aria-hidden />}
-                {salvando ? "Salvando…" : minha ? "Salvar mudança" : "Salvar"}
-              </Button>
-            </div>
-          </div>
-        </form>
-
-        {outras.length > 0 && (
-          <div className="mt-3 border-t border-border pt-3">
-            <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-neutral-700">
-              {situacao === "divergente" ? "Os gestores escreveram diferente" : "Outros gestores salvaram"} <Ajuda dica={AJUDA_REVISAO.sugestoes} />
-            </p>
-            <ul className="space-y-1.5">
-              {outras.map((r) => {
-                const igual = r.nome === (form.soEmpresa ? null : form.nome.trim()) && r.tipo === form.tipo && (r.organizacao ?? "") === form.organizacao.trim();
-                return (
-                  <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-(--radius-v2-md) border border-border bg-white px-2.5 py-1.5">
-                    <span className="min-w-0 text-[13px]">
-                      <strong className="font-semibold text-foreground">{r.nome ?? r.organizacao}</strong>
-                      <span className="text-muted-foreground">
-                        {" "}· {r.tipo}
-                        {r.nome && r.organizacao ? ` · ${r.organizacao}` : ""}
-                      </span>
-                      <span className="block text-[11px] text-muted-foreground">
-                        {r.autorNome} · {horaBr(r.atualizadoEm)}
-                      </span>
-                    </span>
-                    {igual ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-medium text-success-text">
-                        <Check className="size-3" aria-hidden /> Igual ao seu
-                      </span>
-                    ) : (
-                      <Button type="button" variant="outline" size="sm" onClick={() => usar(r)} disabled={bloqueado}>
-                        Usar esta
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-      </div>
-    </article>
+      )}
+    </section>
   );
 }
 
@@ -814,14 +1082,14 @@ function CampoNome({
           onBlur();
         }}
         onKeyDown={teclado}
-        className={cn("h-9 bg-white text-[13px]", invalido && "border-danger-text")}
+        className={cn("h-10 bg-white text-sm", invalido && "border-danger-text")}
       />
       {lista.length > 0 && (
         <ul
           id={listaId}
           role="listbox"
           aria-label="Nomes já usados"
-          className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-(--radius-v2-md) border border-border bg-white py-1 shadow-(--shadow-v2-md)"
+          className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-(--radius-v2-xl) border border-border bg-white py-1 shadow-(--shadow-v2-sm)"
         >
           {lista.map((o, i) => (
             <li
@@ -833,7 +1101,7 @@ function CampoNome({
                 escolher(o);
               }}
               onMouseEnter={() => setAtivo(i)}
-              className={cn("cursor-pointer px-3 py-1.5 text-[13px]", i === ativo ? "bg-interactive-50" : "hover:bg-neutral-50")}
+              className={cn("cursor-pointer px-3 py-2 text-[13px]", i === ativo ? "bg-interactive-50" : "hover:bg-neutral-50")}
             >
               <span className="font-medium text-foreground">{o.nome}</span>
               {(o.tipo || o.organizacao) && (
@@ -841,7 +1109,7 @@ function CampoNome({
                   {" "}· {[o.tipo, o.organizacao].filter(Boolean).join(" · ")}
                 </span>
               )}
-              <span className="block text-[11px] text-muted-foreground">{o.origem}</span>
+              <span className="block text-xs text-muted-foreground">{o.origem}</span>
             </li>
           ))}
         </ul>
