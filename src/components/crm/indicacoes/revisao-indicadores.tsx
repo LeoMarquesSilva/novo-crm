@@ -18,21 +18,25 @@ import {
   Compass,
   Download,
   ExternalLink,
+  Layers,
   Loader2,
   Radio,
   Search,
   ShieldCheck,
   Sparkles,
   Undo2,
+  UserRoundX,
   UsersRound,
+  type LucideIcon,
 } from "lucide-react";
 
 import { ClientLogo } from "@/components/crm/client-logo";
 import { CrmSelectContent, CrmSelectItem, CrmSelectValue } from "@/components/crm/crm-select";
-import { SegmentedTabs, focusRing } from "@/components/crm/icp/icp-primitives";
+import { focusRing } from "@/components/crm/icp/icp-primitives";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectTrigger } from "@/components/ui/select";
+import { Select, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PracticeAreaIconBadge } from "@/lib/crm/area-lucide-icon";
 import { BR_TIMEZONE } from "@/lib/format-datetime";
 import type { IndicacaoRelatorio, PessoaTela } from "@/lib/crm/indicacoes/relatorio";
@@ -40,6 +44,7 @@ import {
   TIPOS_REVISAO,
   campoOrganizacao,
   csvDasRevisoes,
+  ehAFazer,
   ehTipoRevisao,
   mascaraNome,
   mascaraOrganizacao,
@@ -63,7 +68,7 @@ import { LIDERES } from "@/lib/crm/indicacoes/responsaveis";
 import { createSupabaseClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { AJUDA_REVISAO } from "./indicacoes-ajuda";
-import { Ajuda, ComDica, PessoaAvatar, StatusPill, TipoIndicacaoTag, dataBr, plural } from "./indicacoes-ui";
+import { Ajuda, ComDica, PessoaAvatar, StatusPill, TipoIndicacaoTag, dataBr, iniciais, plural } from "./indicacoes-ui";
 import { TourRevisao, tourRevisaoJaVisto } from "./revisao-tour";
 
 /** `equipe`: fila do sócio de área logado (null para admin, que vê todas). */
@@ -79,8 +84,11 @@ type EstadoRevisoes = {
   aoVivo: boolean;
 };
 
-/** Revisões de todos os gestores: carrega pela API e recarrega quando o Realtime avisa (reservas: a cada 30 s e ao voltar para a aba). */
-function useRevisoes() {
+/**
+ * Revisões de todos os gestores: carrega pela API e recarrega quando o Realtime avisa (reservas: a cada 30 s e ao voltar para a aba).
+ * `ativo` false: não carrega nem escuta (quem chamou já recebe o estado de fora).
+ */
+export function useRevisoes(ativo = true) {
   const [estado, setEstado] = useState<EstadoRevisoes>({ carregando: true, revisoes: [], migracaoPendente: false, erro: null, aoVivo: false });
 
   const carregar = useCallback(async () => {
@@ -102,6 +110,7 @@ function useRevisoes() {
   }, []);
 
   useEffect(() => {
+    if (!ativo) return;
     void (async () => {
       await carregar();
     })();
@@ -133,7 +142,7 @@ function useRevisoes() {
       document.removeEventListener("visibilitychange", aoVoltar);
       void supabase.removeChannel(canal);
     };
-  }, [carregar]);
+  }, [carregar, ativo]);
 
   const aplicar = useCallback((r: RevisaoIndicador) => {
     setEstado((e) => ({ ...e, revisoes: [r, ...e.revisoes.filter((x) => x.id !== r.id && !(x.chave === r.chave && x.autorId === r.autorId))] }));
@@ -146,12 +155,114 @@ function useRevisoes() {
   return { ...estado, aplicar, remover, marcarMigracaoPendente };
 }
 
+export type RevisoesAoVivo = ReturnType<typeof useRevisoes>;
+
 /* ------------------------------------------------------------------ aba */
 
 type FiltroSituacao = "afazer" | SituacaoRevisao | "todas";
 const TODAS_FILAS = "__todas__";
-const liderDaFila = (fila: string) => LIDERES.find((l) => l.equipe === fila)?.nome ?? null;
+const liderDaFila = (fila: string) => LIDERES.find((l) => l.equipe === fila) ?? null;
 const primeiroNome = (nome: string) => nome.split(" ")[0];
+/** "Leonardo Loureiro Basso" → "Leonardo Loureiro": como o escritório chama o sócio. */
+const nomeCurto = (nome: string) => nome.split(" ").slice(0, 2).join(" ");
+/** Foto de cada sócio de área, pelo nome em `LIDERES` (vem da carga; sem foto, iniciais). */
+type FotosLideres = Record<string, string> | undefined;
+
+/** Foto do sócio dono da fila (ou as iniciais no azul-marinho do escritório). */
+function SocioAvatar({ nome, foto, className }: { nome: string; foto?: string | null; className?: string }) {
+  return (
+    <Avatar className={cn("size-5 shrink-0 ring-1 ring-white", className)}>
+      {foto && <AvatarImage src={foto} alt="" className="object-cover" />}
+      <AvatarFallback className="bg-brand-navy text-[8px] font-semibold text-white">{iniciais(nome)}</AvatarFallback>
+    </Avatar>
+  );
+}
+
+/** Ícone da fila: o da área do sócio (docs/ICONES-DAS-AREAS.md); "Todas" e "Sem responsável" têm o seu. */
+function FilaIcone({ fila, tamanho }: { fila: string; tamanho: "xs" | "sm" }) {
+  const lider = liderDaFila(fila);
+  if (lider) return <PracticeAreaIconBadge area={lider.areas[0]} size={tamanho} />;
+  const sem = fila === SEM_RESPONSAVEL;
+  const Icone = sem ? UserRoundX : Layers;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center ring-1",
+        tamanho === "xs" ? "size-5 rounded-md" : "size-8 rounded-lg",
+        sem ? "bg-warning-bg text-warning-text ring-warning-border" : "bg-neutral-100 text-neutral-600 ring-neutral-200",
+      )}
+    >
+      <Icone className={tamanho === "xs" ? "size-3" : "size-3.5"} />
+    </span>
+  );
+}
+
+/** Quanto falta para você na fila: número em pílula; zerado, "Em dia". */
+function ContadorFila({ n }: { n: number }) {
+  if (n === 0)
+    return (
+      <span className="ml-auto inline-flex shrink-0 items-center gap-1 pl-4 text-xs font-medium text-success-text">
+        <CircleCheck className="size-3.5" aria-hidden /> Em dia
+      </span>
+    );
+  return (
+    <span className="ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-neutral-100 px-1.5 text-[11px] font-semibold tabular-nums text-neutral-700">
+      {n}
+      <span className="sr-only"> a fazer</span>
+    </span>
+  );
+}
+
+/** Abas do que mostrar: sublinhadas, com ícone (o mesmo da lista) e contador. Bem à vista, acima da lista. */
+function AbasSituacao({
+  valor,
+  onChange,
+  opcoes,
+}: {
+  valor: FiltroSituacao;
+  onChange: (f: FiltroSituacao) => void;
+  opcoes: { key: FiltroSituacao; label: string; n: number; icone: LucideIcon; cor: string; alerta?: boolean }[];
+}) {
+  return (
+    <div role="tablist" aria-label="O que mostrar" className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
+      {opcoes.map((o) => {
+        const ativa = o.key === valor;
+        const Icone = o.icone;
+        return (
+          <button
+            key={o.key}
+            type="button"
+            role="tab"
+            aria-selected={ativa}
+            aria-label={`${o.label} (${o.n})`}
+            onClick={() => onChange(o.key)}
+            className={cn(
+              "relative inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-(--radius-v2-md) px-3 text-[13px] transition-colors",
+              ativa ? "font-semibold text-foreground" : "font-medium text-muted-foreground hover:bg-neutral-50 hover:text-foreground",
+              focusRing,
+            )}
+          >
+            <Icone className={cn("size-4", o.cor)} aria-hidden />
+            {o.label}
+            {o.n > 0 && (
+              <span
+                aria-hidden
+                className={cn(
+                  "inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
+                  ativa ? "bg-interactive-600 text-white" : o.alerta ? "bg-warning-bg text-warning-text" : "bg-neutral-100 text-neutral-600",
+                )}
+              >
+                {o.n}
+              </span>
+            )}
+            {ativa && <span aria-hidden className="absolute inset-x-2 bottom-0 h-[3px] rounded-full bg-interactive-600" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 const POR_PAGINA = 40;
 
 const ROTULO_SITUACAO: Record<SituacaoRevisao, string> = {
@@ -167,7 +278,7 @@ const ROTULO_SITUACAO: Record<SituacaoRevisao, string> = {
  */
 function casaSituacao(s: SituacaoRevisao, f: FiltroSituacao, euSalvei: boolean, doQuadro: boolean) {
   if (f === "todas") return true;
-  if (f === "afazer") return s === "divergente" || (!euSalvei && !doQuadro);
+  if (f === "afazer") return ehAFazer(s, euSalvei, doQuadro);
   return s === f;
 }
 
@@ -176,15 +287,21 @@ const nomeNaTela = (p: PessoaRevisao) => (p.chave.startsWith("deal:") ? `Sem nom
 export function AbaRevisao({
   rows,
   pessoas,
+  fotosLideres,
   usuario,
+  revisoesAoVivo,
   onAbrirLead,
 }: {
   rows: IndicacaoRelatorio[];
   pessoas: Record<string, PessoaTela>;
+  fotosLideres?: FotosLideres;
   usuario: UsuarioRevisao;
+  /** Estado ao vivo vindo da tela (que mostra o contador na aba); sem ele, a aba carrega sozinha. */
+  revisoesAoVivo?: RevisoesAoVivo;
   onAbrirLead: (dealId: string) => void;
 }) {
-  const { carregando, revisoes, migracaoPendente, erro, aoVivo, aplicar, remover, marcarMigracaoPendente } = useRevisoes();
+  const proprias = useRevisoes(!revisoesAoVivo);
+  const { carregando, revisoes, migracaoPendente, erro, aoVivo, aplicar, remover, marcarMigracaoPendente } = revisoesAoVivo ?? proprias;
   const todas = useMemo(() => pessoasParaRevisao(rows, pessoas), [rows, pessoas]);
   const porPessoa = useMemo(() => revisoesPorPessoa(todas, revisoes), [todas, revisoes]);
   const parecidos = useMemo(() => parecidosPorPessoa(todas), [todas]);
@@ -208,6 +325,8 @@ export function AbaRevisao({
   const [mexidas, setMexidas] = useState<Set<string>>(() => new Set());
   const marcaMexida = useCallback((chave: string) => setMexidas((s) => (s.has(chave) ? s : new Set(s).add(chave))), []);
   const [tour, setTour] = useState(false);
+  // "Pode ser a mesma pessoa" pode tirar o gestor do "A fazer por você": a tela avisa e oferece a volta.
+  const [abertaFora, setAbertaFora] = useState<string | null>(null);
 
   const daArea = useMemo(() => (fila === TODAS_FILAS ? todas : todas.filter((p) => p.filas.includes(fila))), [todas, fila]);
   const euSalvei = useCallback(
@@ -224,6 +343,17 @@ export function AbaRevisao({
     }
     return c;
   }, [daArea, situacoes, euSalvei]);
+  // "A fazer por você" de cada fila, para o seletor mostrar quanto falta em cada uma.
+  const aFazerPorFila = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of todas) {
+      const s = situacaoDaPessoa(p, porPessoa.get(p.chave) ?? []);
+      if (!casaSituacao(s, "afazer", euSalvei(p), p.doQuadro)) continue;
+      m.set(TODAS_FILAS, (m.get(TODAS_FILAS) ?? 0) + 1);
+      for (const f of p.filas) m.set(f, (m.get(f) ?? 0) + 1);
+    }
+    return m;
+  }, [todas, porPessoa, euSalvei]);
   const q = normalizaTexto(busca);
   const visiveis = useMemo(
     () =>
@@ -243,7 +373,8 @@ export function AbaRevisao({
   const minhas = revisoes.filter((r) => r.autorId === usuario.appUserId).length;
   const prontas = contagem.revisado + contagem.quadro;
   const total = daArea.length;
-  const rotuloArea = fila === TODAS_FILAS ? "no escritório" : fila === SEM_RESPONSAVEL ? "sem responsável" : `na fila de ${liderDaFila(fila) ?? fila}`;
+  const liderAtual = liderDaFila(fila);
+  const rotuloArea = fila === TODAS_FILAS ? "no escritório" : fila === SEM_RESPONSAVEL ? "sem responsável" : `na fila de ${liderAtual ? nomeCurto(liderAtual.nome) : fila}`;
 
   // Tour automático na primeira visita (por usuário); depois, pelo botão "Ver tour".
   useEffect(() => {
@@ -267,6 +398,7 @@ export function AbaRevisao({
       setFiltro("todas");
       setBusca("");
       if (!daArea.some((p) => p.chave === chave)) setFila(TODAS_FILAS);
+      setAbertaFora(nomeNaTela(todas.find((p) => p.chave === chave) ?? visiveis[0]));
     }
     marcaMexida(chave);
     setEscolhida(chave);
@@ -274,6 +406,17 @@ export function AbaRevisao({
   const mudaFiltro = (f: FiltroSituacao) => {
     setFiltro(f);
     setLimite(POR_PAGINA);
+    setAbertaFora(null);
+  };
+  const mudaFila = (f: string) => {
+    setFila(f);
+    setLimite(POR_PAGINA);
+    setAbertaFora(null);
+  };
+  const voltarAoAFazer = () => {
+    setFila(usuario.equipe ?? TODAS_FILAS);
+    setBusca("");
+    mudaFiltro("afazer");
   };
 
   const baixarCsv = () => {
@@ -331,35 +474,57 @@ export function AbaRevisao({
       </div>
 
       {/* Fila (responsável), busca e situação */}
-      <div data-tour="filtros" className="flex flex-col gap-3 border-t border-border bg-surface-subtle px-5 py-3 xl:flex-row xl:items-center">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1">
-            <Select
-              value={fila}
-              onValueChange={(v) => {
-                setFila(v == null ? TODAS_FILAS : String(v));
-                setLimite(POR_PAGINA);
-              }}
-            >
-              <SelectTrigger size="sm" aria-label="Fila do responsável" className="h-9 min-w-[260px] bg-white text-[13px]">
-                <span className="shrink-0 text-muted-foreground">Fila:</span>
-                <CrmSelectValue
-                  value={fila}
-                  labels={{ [TODAS_FILAS]: "Todas", ...Object.fromEntries(filas.map((f) => [f, liderDaFila(f) ? `${f} · ${liderDaFila(f)}` : f])) }}
-                  className="font-medium"
-                />
+      <div data-tour="filtros" className="border-t border-border">
+        <div className="flex flex-wrap items-center gap-2 bg-surface-subtle px-5 py-3">
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+            <Select value={fila} onValueChange={(v) => mudaFila(v == null ? TODAS_FILAS : String(v))}>
+              <SelectTrigger aria-label="Fila do responsável" className="h-10 min-w-[300px] max-w-full gap-2 bg-white pl-2.5 text-[13px]">
+                <SelectValue className="min-w-0 items-center gap-2">
+                  <FilaIcone fila={fila} tamanho="xs" />
+                  <span className="truncate font-semibold text-foreground">{fila === TODAS_FILAS ? "Todas as filas" : fila}</span>
+                  {liderAtual && (
+                    <>
+                      <span aria-hidden className="text-neutral-300">
+                        ·
+                      </span>
+                      <SocioAvatar nome={liderAtual.nome} foto={fotosLideres?.[liderAtual.nome]} />
+                      <span className="truncate text-muted-foreground">{nomeCurto(liderAtual.nome)}</span>
+                    </>
+                  )}
+                </SelectValue>
               </SelectTrigger>
-              <CrmSelectContent>
-                <CrmSelectItem value={TODAS_FILAS}>Todas as filas</CrmSelectItem>
-                {filas.map((f) => (
-                  <CrmSelectItem key={f} value={f}>
-                    <span className="flex min-w-0 flex-col">
-                      <span>{f}</span>
-                      {liderDaFila(f) && <span className="text-xs text-muted-foreground">{liderDaFila(f)}</span>}
-                    </span>
-                    {f === usuario.equipe && <span className="ml-auto pl-4 text-xs text-muted-foreground">sua fila</span>}
-                  </CrmSelectItem>
-                ))}
+              <CrmSelectContent className="max-h-96 min-w-[max(var(--anchor-width),22rem)]">
+                {[TODAS_FILAS, ...filas].map((f) => {
+                  const lider = liderDaFila(f);
+                  return (
+                    <CrmSelectItem key={f} value={f} className="py-2 pl-2">
+                      <span className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <FilaIcone fila={f} tamanho="sm" />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="flex items-center gap-1.5 font-medium text-foreground">
+                            {f === TODAS_FILAS ? "Todas as filas" : f}
+                            {f === usuario.equipe && (
+                              <span className="rounded-full bg-brand-gold/20 px-1.5 py-px text-[11px] font-semibold text-brand-navy">Sua fila</span>
+                            )}
+                          </span>
+                          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            {lider ? (
+                              <>
+                                <SocioAvatar nome={lider.nome} foto={fotosLideres?.[lider.nome]} />
+                                {lider.nome}
+                              </>
+                            ) : f === SEM_RESPONSAVEL ? (
+                              "Ninguém de área pediu ou cadastrou"
+                            ) : (
+                              "O escritório todo"
+                            )}
+                          </span>
+                        </span>
+                        <ContadorFila n={aFazerPorFila.get(f) ?? 0} />
+                      </span>
+                    </CrmSelectItem>
+                  );
+                })}
               </CrmSelectContent>
             </Select>
             <Ajuda dica={AJUDA_REVISAO.fila} />
@@ -374,28 +539,38 @@ export function AbaRevisao({
                 setLimite(POR_PAGINA);
               }}
               placeholder="Buscar pessoa ou cliente"
-              className="h-9 w-[230px] bg-white pl-8 text-[13px]"
+              className="h-10 w-[240px] bg-white pl-8 text-[13px]"
             />
           </label>
         </div>
-        <div className="flex min-w-0 items-center gap-1 xl:ml-auto">
-          <div className="min-w-0 overflow-x-auto">
-            <SegmentedTabs<FiltroSituacao>
-              label="Mostrar"
-              value={filtro}
-              onChange={mudaFiltro}
-              options={[
-                { key: "afazer", label: `A fazer por você (${contagem.afazer})` },
-                { key: "divergente", label: `Divergentes (${contagem.divergente})` },
-                { key: "revisado", label: `Revisadas (${contagem.revisado})` },
-                { key: "quadro", label: `Do RH (${contagem.quadro})` },
-                { key: "todas", label: `Todas (${total})` },
-              ]}
-            />
-          </div>
-          <Ajuda dica={AJUDA_REVISAO.situacao} />
+        <div className="flex items-end gap-1 border-t border-border px-3">
+          <AbasSituacao
+            valor={filtro}
+            onChange={mudaFiltro}
+            opcoes={[
+              { key: "afazer", label: "A fazer por você", n: contagem.afazer, icone: Circle, cor: "text-neutral-400" },
+              { key: "divergente", label: "Divergentes", n: contagem.divergente, icone: CircleAlert, cor: "text-warning-text", alerta: true },
+              { key: "revisado", label: "Revisadas", n: contagem.revisado, icone: CircleCheck, cor: "text-success-text" },
+              { key: "quadro", label: "Do RH", n: contagem.quadro, icone: ShieldCheck, cor: "text-interactive-600" },
+              { key: "todas", label: "Todas", n: total, icone: UsersRound, cor: "text-neutral-500" },
+            ]}
+          />
+          <span className="flex h-11 items-center pr-1">
+            <Ajuda dica={AJUDA_REVISAO.situacao} />
+          </span>
         </div>
       </div>
+
+      {abertaFora && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-interactive-100 bg-interactive-50 px-5 py-2 text-[13px] text-interactive-700">
+          <span>
+            Abrimos <strong className="font-semibold">Todas</strong> para mostrar “{abertaFora}”.
+          </span>
+          <button type="button" onClick={voltarAoAFazer} className={cn("font-semibold underline-offset-2 hover:underline", focusRing)}>
+            Voltar para A fazer por você
+          </button>
+        </div>
+      )}
 
       {migracaoPendente && (
         <p role="alert" className="border-t border-warning-border bg-warning-bg px-5 py-3 text-sm text-warning-text">
@@ -415,9 +590,38 @@ export function AbaRevisao({
         </p>
       ) : visiveis.length === 0 ? (
         <div className="flex flex-col items-center border-t border-border px-4 py-12 text-center">
-          <CircleCheck className="size-6 text-success-text" aria-hidden />
-          <p className="mt-2 text-sm font-semibold text-foreground">{filtro === "afazer" ? "Você já revisou todo mundo daqui." : "Ninguém com esses filtros."}</p>
-          <p className="mt-1 text-[13px] text-muted-foreground">Troque a área ou o filtro para ver as outras pessoas.</p>
+          {busca ? <Search className="size-6 text-muted-foreground" aria-hidden /> : <CircleCheck className="size-6 text-success-text" aria-hidden />}
+          <p className="mt-2 text-sm font-semibold text-foreground">
+            {busca
+              ? `Ninguém encontrado para “${busca}”.`
+              : filtro === "afazer"
+                ? fila === TODAS_FILAS
+                  ? "Você já revisou todo mundo."
+                  : `Você já revisou toda a fila ${fila === SEM_RESPONSAVEL ? "sem responsável" : `de ${liderAtual ? nomeCurto(liderAtual.nome) : fila}`}.`
+                : "Ninguém nesta situação."}
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {busca && (
+              <Button type="button" variant="outline" size="sm" onClick={() => setBusca("")}>
+                Limpar a busca
+              </Button>
+            )}
+            {!busca && filtro === "afazer" && contagem.revisado > 0 && (
+              <Button type="button" variant="outline" size="sm" onClick={() => mudaFiltro("revisado")}>
+                Ver as revisadas
+              </Button>
+            )}
+            {!busca && filtro === "afazer" && fila !== TODAS_FILAS && (
+              <Button type="button" variant="outline" size="sm" onClick={() => mudaFila(TODAS_FILAS)}>
+                Ver todas as filas
+              </Button>
+            )}
+            {filtro !== "afazer" && (
+              <Button type="button" size="sm" onClick={voltarAoAFazer}>
+                Voltar para A fazer por você
+              </Button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="grid border-t border-border lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
@@ -443,6 +647,7 @@ export function AbaRevisao({
               parecidos={parecidos.get(atual.chave) ?? []}
               nomesParecidos={parecidasDoAtual}
               usuario={usuario}
+              fotosLideres={fotosLideres}
               nomesDoQuadro={nomesDoQuadro}
               nomesDeHoje={nomesDeHoje}
               bloqueado={migracaoPendente}
@@ -497,7 +702,7 @@ function ListaPessoas({
 }) {
   return (
     <div data-tour="lista" className="min-w-0 border-b border-border lg:border-b-0 lg:border-r">
-      <p className="px-4 pb-1 pt-3 text-xs font-medium text-muted-foreground">{plural(pessoas.length, "pessoa nesta lista", "pessoas nesta lista")}</p>
+      <p className="px-4 pb-1 pt-3 text-xs font-medium text-muted-foreground">{plural(pessoas.length, "pessoa", "pessoas")}</p>
       <ul aria-label="Pessoas para revisar" className="max-h-[360px] space-y-0.5 overflow-y-auto px-2 pb-2 lg:max-h-[680px]">
         {pessoas.slice(0, limite).map((p) => {
           const situacao = situacoes.get(p.chave) ?? "falta";
@@ -584,6 +789,7 @@ function PainelPessoa({
   parecidos,
   nomesParecidos,
   usuario,
+  fotosLideres,
   nomesDoQuadro,
   nomesDeHoje,
   bloqueado,
@@ -606,6 +812,7 @@ function PainelPessoa({
   /** Nomes parecidos com o de hoje, prontos para usar com um clique (`sugestoesParecidas`). */
   nomesParecidos: OpcaoNome[];
   usuario: UsuarioRevisao;
+  fotosLideres?: FotosLideres;
   nomesDoQuadro: string[];
   nomesDeHoje: string[];
   bloqueado: boolean;
@@ -782,8 +989,20 @@ function PainelPessoa({
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dataBr(l.data)}</span>
               </button>
               <ComDica dica={{ titulo: l.responsavel ? `Fila de ${l.responsavel.lider}` : SEM_RESPONSAVEL, texto: l.responsavel ? `Por quê: ${l.responsavel.motivo}.` : "Ninguém de uma equipe de área solicitou, cadastrou ou captou este lead. Os admins veem na fila Sem responsável." }}>
-                <span className={cn("hidden shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium sm:inline", l.responsavel ? "border-border bg-neutral-50 text-neutral-600" : "border-warning-border bg-warning-bg text-warning-text")}>
-                  {l.responsavel ? primeiroNome(l.responsavel.lider) : "sem responsável"}
+                <span
+                  className={cn(
+                    "hidden h-6 shrink-0 items-center gap-1 rounded-full border text-[11px] font-medium sm:inline-flex",
+                    l.responsavel ? "border-border bg-neutral-50 pl-0.5 pr-2 text-neutral-700" : "border-warning-border bg-warning-bg px-2 text-warning-text",
+                  )}
+                >
+                  {l.responsavel ? (
+                    <>
+                      <SocioAvatar nome={l.responsavel.lider} foto={fotosLideres?.[l.responsavel.lider]} />
+                      <span>{primeiroNome(l.responsavel.lider)}</span>
+                    </>
+                  ) : (
+                    "sem responsável"
+                  )}
                 </span>
               </ComDica>
               <StatusPill status={l.status} />

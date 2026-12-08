@@ -1,7 +1,7 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { carregarLogosPorNomeDeGrupo } from "@/lib/crm/logo-cliente-server";
 import { carregarEquipe, type PessoaEquipe } from "@/lib/crm/indicacoes/fotos-equipe";
-import { criarBuscaDeColaborador, responsavelDoLead } from "@/lib/crm/indicacoes/responsaveis";
+import { LIDERES, criarBuscaDeColaborador, responsavelDoLead } from "@/lib/crm/indicacoes/responsaveis";
 import { getOrqestraiColaboradoresLocal } from "@/lib/orqestrai/client";
 import { clientesDaDescricao, grupoDoCliente, type IndicacaoRelatorio, type MotivoRepasse, type PessoaTela, type RelatorioIndicacoes, type RepasseRelatorio } from "@/lib/crm/indicacoes/relatorio";
 
@@ -190,8 +190,16 @@ export async function carregarRelatorioIndicacoes(): Promise<RelatorioIndicacoes
     }
   }
 
+  // Foto dos sócios de área (fila da revisão), pelo nome completo do quadro.
+  const fotosLideres: Record<string, string> = {};
+  for (const l of LIDERES) {
+    const foto = equipe(l.nome)?.foto;
+    if (foto) fotosLideres[l.nome] = foto;
+  }
+
   return {
     logosClientes,
+    fotosLideres,
     pessoas,
     carga: {
       geradoEm: carga.gerado_em,

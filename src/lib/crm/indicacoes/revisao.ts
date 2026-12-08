@@ -269,6 +269,24 @@ export function situacaoDaPessoa(p: Pick<PessoaRevisao, "doQuadro">, revisoes: R
   return new Set(revisoes.map(assinatura)).size > 1 ? "divergente" : "revisado";
 }
 
+/**
+ * "A fazer" de um gestor: as divergências e quem ele ainda não salvou, fora os do quadro do RH
+ * (esses já têm o nome do RH e não pedem nada).
+ */
+export function ehAFazer(situacao: SituacaoRevisao, euSalvei: boolean, doQuadro: boolean): boolean {
+  return situacao === "divergente" || (!euSalvei && !doQuadro);
+}
+
+/** Quantas pessoas estão "a fazer" para o gestor na fila dele (admin, sem fila: no escritório todo). */
+export function aFazerDoGestor(pessoas: PessoaRevisao[], revisoes: RevisaoIndicador[], euId: string, fila: string | null): number {
+  const por = revisoesPorPessoa(pessoas, revisoes);
+  return pessoas.filter((p) => {
+    if (fila && !p.filas.includes(fila)) return false;
+    const minhas = por.get(p.chave) ?? [];
+    return ehAFazer(situacaoDaPessoa(p, minhas), minhas.some((r) => r.autorId === euId), p.doQuadro);
+  }).length;
+}
+
 /* ------------------------------------------------------------------ nomes parecidos e sugestões */
 
 const PALAVRAS_FORA = new Set(["ltda", "dos", "das", "sem", "nome", "tipo", "indicacao", "grupo", "adv", "amigo", "diretora", "diretor", "socio"]);

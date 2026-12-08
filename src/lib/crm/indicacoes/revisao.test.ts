@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { IndicacaoRelatorio } from "@/lib/crm/indicacoes/relatorio";
 import {
   SEM_NOME_NO_RD,
+  aFazerDoGestor,
   areasDoLead,
   chaveDaPessoa,
   corpoRevisaoSchema,
@@ -170,6 +171,15 @@ describe("pessoas para revisar", () => {
     expect(situacaoDaPessoa(pessoas[0], [])).toBe("falta");
     expect(situacaoDaPessoa(pessoas[0], [revisao({}), revisao({ id: "r2", autorId: "g2", nome: "antônio pivato", organizacao: "Outra grafia" })])).toBe("revisado");
     expect(situacaoDaPessoa(pessoas[0], [revisao({}), revisao({ id: "r2", autorId: "g2", tipo: "Outros parceiros" })])).toBe("divergente");
+  });
+
+  it("a fazer do gestor: quem ele não salvou (fora o RH) e as divergências, na fila dele", () => {
+    expect(aFazerDoGestor(pessoas, [], "g1", null)).toBe(3); // Felipe vem do RH: não pede nada
+    expect(aFazerDoGestor(pessoas, [revisao({})], "g1", null)).toBe(2);
+    expect(aFazerDoGestor(pessoas, [revisao({})], "g2", null)).toBe(3); // outro gestor salvou: para o g2 ainda falta
+    expect(aFazerDoGestor(pessoas, [revisao({}), revisao({ id: "r2", autorId: "g2", tipo: "Outros parceiros" })], "g1", null)).toBe(3); // divergente volta
+    expect(aFazerDoGestor(pessoas, [], "g1", "Sem responsável")).toBe(3);
+    expect(aFazerDoGestor(pessoas, [], "g1", "Cível")).toBe(0);
   });
 
   it("revisão de uma carga antiga volta para a pessoa pelos leads", () => {

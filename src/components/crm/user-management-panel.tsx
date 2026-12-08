@@ -6,10 +6,13 @@ import {
   AlertTriangle,
   Briefcase,
   Building2,
+  Check,
   CheckCircle2,
   Circle,
+  Copy,
   FileText,
   Handshake,
+  KeyRound,
   Landmark,
   Pencil,
   Plus,
@@ -46,7 +49,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CrmSelectContent, CrmSelectItem, CrmSelectValue } from "@/components/crm/crm-select";
 import { CrmUserLabel } from "@/components/crm/crm-user-label";
-import { UserPasswordResetButton } from "@/components/crm/user-password-reset-button";
+import { UserPasswordResetButton, passwordResetMessage } from "@/components/crm/user-password-reset-button";
+import { ADMIN_RESET_PASSWORD } from "@/lib/auth/admin-user-policy";
 import { Select, SelectTrigger } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -160,7 +164,6 @@ function userCapability(user: AppUser) {
 interface UserFormState {
   full_name: string;
   email: string;
-  password: string;
   role: string;
   area: string;
   avatar_url: string;
@@ -169,7 +172,6 @@ interface UserFormState {
 const DEFAULT_FORM: UserFormState = {
   full_name: "",
   email: "",
-  password: "",
   role: "comercial",
   area: "",
   avatar_url: "",
@@ -198,6 +200,18 @@ function UserFormDialog({
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Depois de criar: a tela mostra a mensagem pronta (e-mail + 123456) para mandar à pessoa.
+  const [criado, setCriado] = useState<{ nome: string; email: string | null } | null>(null);
+  const [copiado, setCopiado] = useState(false);
+  const mensagem = criado ? passwordResetMessage({ appUrl: window.location.origin, email: criado.email }) : "";
+  async function copiarMensagem() {
+    try {
+      await navigator.clipboard.writeText(mensagem);
+      setCopiado(true);
+    } catch {
+      setCopiado(false);
+    }
+  }
   const previewUser: AppUser = {
     id: userId ?? "preview",
     full_name: form.full_name || "Novo usuário",
@@ -249,6 +263,10 @@ function UserFormDialog({
       }
 
       onSuccess(json.data);
+      if (mode === "create") {
+        setCriado({ nome: json.data?.full_name ?? form.full_name, email: json.data?.email ?? form.email ?? null });
+        return;
+      }
       onClose();
     } catch {
       setError("Erro de rede. Tente novamente.");
@@ -286,6 +304,31 @@ function UserFormDialog({
           </div>
         </DialogHeader>
 
+        {criado ? (
+          <div className="space-y-4 px-6 py-5">
+            <div role="status" className="flex items-start gap-3 rounded-(--radius-v2-xl) border border-success-border bg-success-bg p-4">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success-text" aria-hidden />
+              <div>
+                <p className="text-sm font-semibold text-foreground">Acesso criado para {criado.nome}</p>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">
+                  Já está na lista. Mande a mensagem abaixo: no primeiro acesso o CRM pede uma senha nova.
+                </p>
+              </div>
+            </div>
+            <pre className="whitespace-pre-wrap rounded-(--radius-v2-md) border border-neutral-200 bg-neutral-50 px-3 py-2 font-sans text-sm text-foreground">
+              {mensagem}
+            </pre>
+            <DialogFooter className="-mx-6 border-t border-neutral-200 px-6 pt-4">
+              <Button type="button" variant="outline" size="sm" onClick={copiarMensagem}>
+                {copiado ? <Check className="mr-1.5 h-4 w-4" aria-hidden /> : <Copy className="mr-1.5 h-4 w-4" aria-hidden />}
+                {copiado ? "Copiado" : "Copiar mensagem"}
+              </Button>
+              <Button type="button" size="sm" onClick={onClose}>
+                Fechar
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="crm-scrollbar max-h-[calc(92vh-140px)] space-y-4 overflow-y-auto px-6 py-5">
           <div className="rounded-(--radius-v2-xl) border border-neutral-200 bg-white p-4">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">Identidade</p>
@@ -312,23 +355,12 @@ function UserFormDialog({
                   required
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>Senha inicial</Label>
-                <Input
-                  type="password"
-                  autoComplete="new-password"
-                  value={form.password}
-                  onChange={(e) => set("password", e.target.value)}
-                  placeholder="Mínimo 12 caracteres"
-                  minLength={12}
-                  maxLength={128}
-                  required
-                />
-                <p className="text-xs text-muted-foreground">
-                  Use letras maiúsculas e minúsculas, além de pelo menos um
-                  número.
-                </p>
-              </div>
+              <p className="flex items-start gap-2 rounded-(--radius-v2-md) border border-interactive-100 bg-interactive-50 px-3 py-2.5 text-[13px] text-interactive-700 sm:col-span-2">
+                <KeyRound className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <span>
+                  Entra com a senha <strong>{ADMIN_RESET_PASSWORD}</strong> e cria uma senha nova no primeiro acesso, igual ao ORQESTRAI.
+                </span>
+              </p>
             </>
           )}
             </div>
@@ -460,6 +492,7 @@ function UserFormDialog({
             </Button>
           </DialogFooter>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -800,15 +833,16 @@ export function UserManagementPanel({ initialUsers }: UserManagementPanelProps) 
       const placeholder = prev.find(
         (u) => !u.hasAccess && (u.email ?? "").trim().toLowerCase() === emailNorm,
       );
+      const criado: AppUser = { ...user, hasAccess: true, modules: user.modules ?? [] };
       const merged: AppUser = placeholder
         ? {
-            ...user,
+            ...criado,
             avatar_url: user.avatar_url ?? placeholder.avatar_url,
             department: placeholder.department,
             position: placeholder.position,
             orqestraiActive: placeholder.orqestraiActive,
           }
-        : user;
+        : criado;
       return [...withoutPlaceholder, merged].sort((a, b) => a.full_name.localeCompare(b.full_name));
     });
   }
@@ -1117,21 +1151,24 @@ export function UserManagementPanel({ initialUsers }: UserManagementPanelProps) 
       </section>
 
       {/* Dialog criação — também usado para "Conceder acesso" a colaborador sem login */}
-      <UserFormDialog
-        key={grantAccessFor?.id ?? "create"}
-        mode="create"
-        open={createOpen || !!grantAccessFor}
-        onClose={() => {
-          setCreateOpen(false);
-          setGrantAccessFor(null);
-        }}
-        initialData={
-          grantAccessFor
-            ? { full_name: grantAccessFor.full_name, email: grantAccessFor.email ?? "" }
-            : undefined
-        }
-        onSuccess={handleCreated}
-      />
+      {/* Montado só aberto: cada "Novo usuário" começa do zero (sem a tela de criado da vez anterior). */}
+      {(createOpen || grantAccessFor) && (
+        <UserFormDialog
+          key={grantAccessFor?.id ?? "create"}
+          mode="create"
+          open
+          onClose={() => {
+            setCreateOpen(false);
+            setGrantAccessFor(null);
+          }}
+          initialData={
+            grantAccessFor
+              ? { full_name: grantAccessFor.full_name, email: grantAccessFor.email ?? "" }
+              : undefined
+          }
+          onSuccess={handleCreated}
+        />
+      )}
 
       {/* Dialog edição */}
       {editUser && (

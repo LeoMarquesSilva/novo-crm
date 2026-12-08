@@ -154,6 +154,8 @@ export type RelatorioIndicacoes = {
   pessoas: Record<string, PessoaTela>;
   /** Logo (do ICP) de cada cliente citado nos repasses, pelo nome como aparece em `clientesDaDescricao`. */
   logosClientes: Record<string, string>;
+  /** Foto de cada sócio de área (nome em `LIDERES`), para a fila da revisão; sem foto, fica de fora. */
+  fotosLideres?: Record<string, string>;
 };
 
 /* ------------------------------------------------------------------ helpers */

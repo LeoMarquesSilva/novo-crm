@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -120,9 +120,11 @@ test("gestor de área vê a tela sem repasses e abre na revisão de quem indica"
   // sem a aba nem o número de repasses
   expect(screen.queryByRole("tab", { name: /Repasses/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/Repasses pagos/)).not.toBeInTheDocument();
-  // aviso no topo leva à revisão, que já abre na área do gestor
-  expect(screen.getByText("Revise quem indicou os leads da sua equipe")).toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: /Revisar quem indica/, selected: true })).toBeInTheDocument();
+  // abre direto na revisão (aba no topo, com quanto falta), sem os filtros e números do relatório
+  const abaRevisao = screen.getByRole("tab", { name: /Revisar quem indica/, selected: true });
+  await waitFor(() => expect(abaRevisao).toHaveTextContent("2 a fazer"));
+  expect(screen.queryByRole("region", { name: "Contexto, busca e filtros" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Revise quem indicou os leads da sua equipe")).not.toBeInTheDocument();
   expect(await screen.findByRole("region", { name: "Revisão de Antonio Pivato" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Wagner Sotello, Outros parceiros/ })).toBeInTheDocument();
 
@@ -132,7 +134,9 @@ test("gestor de área vê a tela sem repasses e abre na revisão de quem indica"
   expect(within(tabela).queryByRole("columnheader", { name: /Repasses/ })).not.toBeInTheDocument();
   expect(within(tabela).getByRole("columnheader", { name: /Honorários/ })).toBeInTheDocument();
 
-  // o botão do aviso volta para a revisão
+  // fora da revisão, um aviso no topo diz quanto falta e leva de volta
+  expect(screen.getByText("Revise quem indicou os leads da sua equipe")).toBeInTheDocument();
+  expect(screen.getByText("· 2 pessoas faltam", { exact: false })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Ir para a revisão/ }));
   expect(screen.getByRole("tab", { name: /Revisar quem indica/, selected: true })).toBeInTheDocument();
 });

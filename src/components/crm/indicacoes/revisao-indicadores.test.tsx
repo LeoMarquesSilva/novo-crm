@@ -302,3 +302,77 @@ test("embaixo do nome aparecem nomes parecidos prontos para usar com um clique",
   expect(nomeDe(p)).toHaveValue("Rafael Denaro de Almeida Sampaio");
   expect(chip).toHaveAttribute("aria-pressed", "true");
 });
+
+test("a fila mostra a área e o sócio, e quanto falta para você em cada uma", async () => {
+  const user = renderAba();
+  await painel("ANTONIO PIVATO");
+
+  const fila = screen.getByRole("combobox", { name: "Fila do responsável" });
+  expect(fila).toHaveTextContent("Cível");
+  expect(fila).toHaveTextContent("Giancarlo Zotini");
+
+  await user.click(fila);
+  const civel = await screen.findByRole("option", { name: /^Cível/ });
+  expect(civel).toHaveTextContent("Sua fila");
+  expect(civel).toHaveTextContent("Giancarlo Zotini");
+  expect(civel).toHaveTextContent("2 a fazer");
+  expect(screen.getByRole("option", { name: /^Trabalhista/ })).toHaveTextContent("Daniel Pressatto Fernandes");
+  expect(screen.getByRole("option", { name: /^Todas as filas/ })).toHaveTextContent("3 a fazer");
+});
+
+test("sem ninguém a fazer na fila, a tela oferece o próximo passo", async () => {
+  revisoesNoBanco = ["antonio pivato|Consultor", "henrique|Outros parceiros"].map((chave, i) => ({
+    id: `m${i}`,
+    chave,
+    nomeAtual: chave.split("|")[0],
+    tipoAtual: chave.split("|")[1],
+    dealIds: [i === 0 ? "d1" : "d2"],
+    nome: i === 0 ? "Antonio Pivato" : "Henrique Souza",
+    tipo: i === 0 ? "Consultor" : "Outros parceiros",
+    organizacao: null,
+    autorId: "eu",
+    autorNome: "Giancarlo Zotini",
+    atualizadoEm: "2026-12-07T13:30:00Z",
+  }));
+  const user = renderAba();
+
+  expect(await screen.findByText("Você já revisou toda a fila de Giancarlo Zotini.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Ver todas as filas" }));
+  expect(await screen.findByRole("button", { name: /^Lucia Trabalhista/ })).toBeInTheDocument();
+
+  // em outra aba vazia, o botão leva de volta ao "A fazer por você"
+  await user.click(screen.getByRole("tab", { name: "Divergentes (0)" }));
+  expect(screen.getByText("Ninguém nesta situação.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Voltar para A fazer por você" }));
+  expect(screen.getByRole("tab", { name: "A fazer por você (0)" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("abrir uma pessoa parecida de outra fila avisa e deixa voltar ao A fazer por você", async () => {
+  const linhas = [
+    ...rows,
+    indicacao({
+      dealId: "d4",
+      indicador: { nome: "Antonio Pivato", tipo: "Contador" },
+      cliente: "OUTRA LTDA",
+      grupo: null,
+      responsavel: { equipe: "Trabalhista", lider: "Daniel Pressatto Fernandes", motivo: "Solicitado por Daniel" },
+    }),
+  ];
+  render(
+    <TooltipProvider>
+      <AbaRevisao rows={linhas} pessoas={{}} usuario={EU} onAbrirLead={vi.fn()} />
+    </TooltipProvider>,
+  );
+  const user = userEvent.setup();
+  const p = await painel("ANTONIO PIVATO");
+  await user.click(within(p).getByRole("button", { name: /^Antonio Pivato · Contador/ }));
+
+  await painel("Antonio Pivato");
+  expect(screen.getByRole("status")).toHaveTextContent("Abrimos Todas para mostrar “Antonio Pivato”.");
+  expect(screen.getByRole("tab", { name: /^Todas/ })).toHaveAttribute("aria-selected", "true");
+
+  await user.click(screen.getByRole("button", { name: "Voltar para A fazer por você" }));
+  expect(screen.getByRole("tab", { name: /^A fazer por você/ })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("combobox", { name: "Fila do responsável" })).toHaveTextContent("Cível");
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+});

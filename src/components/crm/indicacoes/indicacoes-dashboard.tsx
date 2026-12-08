@@ -49,7 +49,8 @@ import { cn } from "@/lib/utils";
 import { AJUDA, AJUDA_ASSINATURA, AJUDA_FONTES, AJUDA_MOTIVO, AJUDA_NATUREZA, AJUDA_PENDENCIA, AJUDA_STATUS, AJUDA_TIPO_INDICACAO, type ChaveAjuda, type Dica } from "./indicacoes-ajuda";
 import { Anel, BarraComposicao, COR_PERDIDA, EvolucaoMensal, Legenda } from "./indicacoes-graficos";
 import { IndicacaoDrawer } from "./indicacao-drawer";
-import { AbaRevisao, type UsuarioRevisao } from "./revisao-indicadores";
+import { aFazerDoGestor, pessoasParaRevisao } from "@/lib/crm/indicacoes/revisao";
+import { AbaRevisao, useRevisoes, type UsuarioRevisao } from "./revisao-indicadores";
 import {
   Ajuda,
   AreasIcones,
@@ -210,6 +211,12 @@ export function IndicacoesDashboard({
   const serie = useMemo(() => serieMensal(base), [base]);
   const opcoes = useMemo(() => opcoesDosFiltros(todas, filtros), [todas, filtros]);
   const filtrado = temFiltro(filtros);
+  // Revisões ao vivo ficam na tela (não só na aba) para a aba "Revisar quem indica" mostrar quanto falta.
+  const revisoesAoVivo = useRevisoes();
+  const aFazerRevisao = useMemo(
+    () => aFazerDoGestor(pessoasParaRevisao(relatorio?.indicacoes ?? [], pessoas), revisoesAoVivo.revisoes, usuario.appUserId, usuario.equipe),
+    [relatorio, pessoas, revisoesAoVivo.revisoes, usuario.appUserId, usuario.equipe],
+  );
 
   if (!relatorio) {
     return (
@@ -234,188 +241,207 @@ export function IndicacoesDashboard({
 
   return (
     <TooltipProvider delayDuration={200} skipDelayDuration={150}>
-      <div className="space-y-6">
-        {usuario.lider && (
-          <section
-            aria-label="Revisão de quem indica"
-            className="flex flex-col gap-3 rounded-(--radius-v2-xl) border border-brand-gold/50 bg-brand-cream px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <div className="flex items-start gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-navy">
-                <PenLine className="size-4 text-brand-gold" aria-hidden />
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-foreground">Revise quem indicou os leads da sua equipe</p>
-                <p className="mt-0.5 text-[13px] text-muted-foreground">
-                  Combinado na reunião dos sócios: confira o nome, o tipo e a empresa de quem indicou cada lead. Uma pessoa de cada vez, em poucos minutos.
-                </p>
-              </div>
-            </div>
-            <Button type="button" onClick={irParaRevisao} className="shrink-0">
-              Ir para a revisão <ArrowRight className="ml-1.5 size-4" aria-hidden />
-            </Button>
-          </section>
-        )}
-        <section aria-label="Contexto, busca e filtros" className="rounded-(--radius-v2-xl) border border-border bg-white">
-          {/* Contexto: período, data dos dados e fontes */}
-          <div className="flex flex-col gap-3 rounded-t-(--radius-v2-xl) border-b border-border bg-surface-subtle px-4 py-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarRange className="size-4" aria-hidden />
-                <span>
-                  Indicações de <strong className="font-semibold text-foreground">{dataBr(relatorio.carga.periodoInicio)}</strong> a <strong className="font-semibold text-foreground">{dataBr(relatorio.carga.periodoFim)}</strong>
-                </span>
-                <Ajuda chave="periodo" />
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                Dados de <span className="tabular-nums text-foreground">{new Date(relatorio.carga.geradoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: BR_TIMEZONE })}</span>
-                <Ajuda chave="atualizadoEm" />
-              </span>
-              {relatorio.carga.auditoria && <SeloAuditoria auditoria={relatorio.carga.auditoria} onAbrir={() => setAba("conferencia")} />}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                Fontes <Ajuda chave="fontes" />
-              </span>
-              <FontesDados ajuda={AJUDA_FONTES} />
-            </div>
+      <Tabs value={aba} onValueChange={(v) => setAba(v as Aba)} className="w-full min-w-0 gap-6">
+        {/* Abas no topo, logo abaixo do título: a revisão é a primeira e mostra quanto falta (08/12/2026). */}
+        <div ref={abasRef} className="scroll-mt-4">
+          <div className="max-w-full overflow-x-auto overflow-y-hidden border-b border-border">
+            <TabsList variant="line" aria-label="Seções de indicações" className="h-auto min-w-max justify-start gap-1 bg-transparent p-0">
+              {abas.map((t) => (
+                <TabsTrigger key={t.key} value={t.key} className="h-10 flex-none px-3 text-sm font-medium group-data-horizontal/tabs:after:bottom-0">
+                  {t.key === "revisao" && <PenLine className="mr-1.5 size-3.5" aria-hidden />}
+                  {t.label}
+                  {t.key === "revisao" && !revisoesAoVivo.carregando && aFazerRevisao > 0 && (
+                    <span className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-gold px-1.5 text-[11px] font-semibold tabular-nums text-brand-navy">
+                      {aFazerRevisao}
+                      <span className="sr-only"> a fazer</span>
+                    </span>
+                  )}
+                  {t.key === "conferencia" && geral.clientesComPendencia > 0 && <span className="ml-1.5 rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold tabular-nums text-warning-text">{geral.clientesComPendencia}</span>}
+                </TabsTrigger>
+              ))}
+            </TabsList>
           </div>
-
-          {/* Busca e filtros: valem para a tela inteira */}
-          <div className="flex flex-col gap-3 px-4 py-3">
-            <div className="flex flex-col gap-3 xl:flex-row xl:flex-wrap xl:items-center">
-              <BuscaGlobal valor={filtros.busca} onChange={(v) => muda("busca", v)} todas={todas} pessoas={pessoas} onIndicador={abrirIndicador} onCliente={setDetalhe} />
-              <div className="flex items-center gap-1.5">
-                <SegmentedTabs label="Ano da indicação" value={filtros.ano} onChange={(v) => muda("ano", v)} options={[{ key: "todos", label: "24 meses" }, ...anos.map((a) => ({ key: a, label: a }))]} />
-                <Ajuda chave="filtroAno" />
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-medium text-muted-foreground">Valores</span>
-                <SegmentedTabs<ModoValores>
-                  label={verRepasses ? "Honorários e repasses de" : "Honorários de"}
-                  value={modo}
-                  onChange={setModo}
-                  options={[
-                    { key: "contrato", label: "Contrato da indicação" },
-                    { key: "cliente", label: "Cliente inteiro" },
-                  ]}
-                />
-                <Ajuda chave="modoValores" />
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <FiltroSelect rotulo="Tipo" chave="filtroTipoIndicacao" valor={filtros.tipo} onChange={(v) => muda("tipo", v)} opcoes={opcoes.tipos} />
-              <FiltroSelect rotulo="Área" chave="filtroArea" valor={filtros.area} onChange={(v) => muda("area", v)} opcoes={opcoes.areas} />
-              <FiltroSelect rotulo="Situação" chave="filtroSituacao" valor={filtros.situacao} onChange={(v) => muda("situacao", v as IndicacaoStatus | null)} opcoes={opcoes.situacoes} />
-              <FiltroSelect rotulo="Assinatura" chave="filtroAssinatura" valor={filtros.assinatura} onChange={(v) => muda("assinatura", v as SituacaoAssinatura | null)} opcoes={opcoes.assinaturas} />
-              <span className="inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  aria-pressed={filtros.pendencia}
-                  onClick={() => muda("pendencia", !filtros.pendencia)}
-                  className={cn("inline-flex h-9 items-center gap-1.5 rounded-(--radius-v2-md) border px-3 text-[13px] font-medium transition-colors", filtros.pendencia ? "border-warning-border bg-warning-bg text-warning-text" : "border-input bg-white text-neutral-700 hover:bg-neutral-50", focusRing)}
-                >
-                  <TriangleAlert className="size-3.5" aria-hidden />
-                  Só com pendência
-                  <span className="tabular-nums opacity-70">{opcoes.pendencias}</span>
-                </button>
-                <Ajuda chave="filtroPendencia" />
-              </span>
-            </div>
-          </div>
-
-          {filtrado && <FiltrosAtivos filtros={filtros} todas={todas} pessoas={pessoas} total={todas.length} mostrando={base.length} onMuda={muda} onLimpar={() => setFiltros(SEM_FILTRO)} />}
-        </section>
-
-        {/* KPIs */}
-        <section aria-label="Resumo" className={cn("grid gap-px overflow-hidden rounded-(--radius-v2-xl) border border-border bg-border sm:grid-cols-2", verRepasses ? "xl:grid-cols-4" : "xl:grid-cols-3")}>
-          <Kpi icone={Handshake} rotulo="Indicações" chave="kpiIndicacoes" valor={geral.indicacoes.toLocaleString("pt-BR")}>
-            <BarraComposicao ganhas={geral.ganhas} emAndamento={geral.emAndamento} perdidas={geral.perdidas} />
-            <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1">
-                <span className="size-2 rounded-[2px] bg-chart-2" aria-hidden />
-                {geral.ganhas} ganhas
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="size-2 rounded-[2px] bg-chart-1" aria-hidden />
-                {geral.emAndamento} em andamento
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className={cn("size-2 rounded-[2px]", COR_PERDIDA)} aria-hidden />
-                {geral.perdidas} perdidas
-              </span>
-            </p>
-            <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-              feitas por {plural(geral.indicadores, "pessoa ou empresa", "pessoas e empresas")} <Ajuda chave="kpiIndicadores" />
-            </p>
-          </Kpi>
-          <Kpi icone={Trophy} rotulo="Clientes ganhos" chave="kpiGanhos" valor={geral.ganhas.toLocaleString("pt-BR")} lateral={<Anel valor={geral.conversao} />}>
-            <p className="flex items-center gap-1 text-xs text-muted-foreground">
-              <strong className="font-semibold text-foreground">{pct(geral.conversao)}</strong> de conversão <Ajuda chave="kpiConversao" />
-            </p>
-          </Kpi>
-          <Kpi icone={Banknote} rotulo={modo === "cliente" ? "Pago pelos clientes" : "Honorários recebidos"} chave="kpiHonorarios" valor={money(geral.recebido)}>
-            <p className="flex items-center gap-1 text-xs text-muted-foreground">
-              <span className={cn(geral.abertoVencido > 0 && "font-semibold text-warning-text")}>{money(geral.abertoVencido)}</span> vencidos em aberto <Ajuda chave="kpiVencidoAberto" />
-            </p>
-          </Kpi>
-          {verRepasses && (
-            <Kpi icone={HandCoins} rotulo={modo === "cliente" ? "Repasses pagos (cliente)" : "Repasses pagos (contrato)"} chave="kpiRepasses" valor={money(geral.repassesPagos)}>
-              <Barra valor={geral.repassesPagos} max={geral.recebido} cor="bg-chart-3" />
-              <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
-                <strong className="font-semibold text-foreground">{pct(geral.recebido > 0 ? geral.repassesPagos / geral.recebido : null, 1)}</strong> dos honorários recebidos <Ajuda chave="kpiRepassesPercentual" />
-              </p>
-            </Kpi>
-          )}
-        </section>
-
-        {/* Evolução + por tipo */}
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-          <Panel title="Evolução das indicações" description="Por mês em que o negócio foi criado no RD. Passe o mouse numa coluna para ver o mês." info={AJUDA.porMes.texto} action={<Legenda />}>
-            {serie.length > 0 ? <EvolucaoMensal serie={serie} altura={290} /> : <Vazio texto="Nenhuma indicação com esses filtros." />}
-          </Panel>
-          <PorTipo tipos={tipos} tipoAtivo={filtros.tipo} onTipo={(t) => muda("tipo", t)} />
+          <p className="mt-2.5 text-[13px] text-muted-foreground">{AJUDA[abaAtual.ajuda].texto}</p>
         </div>
 
-        {/* Abas */}
-        <Tabs value={aba} onValueChange={(v) => setAba(v as Aba)} className="w-full min-w-0 scroll-mt-4 gap-4">
-          <div ref={abasRef} className="scroll-mt-4">
-            <div className="max-w-full overflow-x-auto overflow-y-hidden border-b border-border">
-              <TabsList variant="line" aria-label="Seções de indicações" className="h-auto min-w-max justify-start gap-1 bg-transparent p-0">
-                {abas.map((t) => (
-                  <TabsTrigger key={t.key} value={t.key} className="h-10 flex-none px-3 text-sm font-medium group-data-horizontal/tabs:after:bottom-0">
-                    {t.key === "revisao" && <PenLine className="mr-1.5 size-3.5" aria-hidden />}
-                    {t.label}
-                    {t.key === "conferencia" && geral.clientesComPendencia > 0 && <span className="ml-1.5 rounded-full bg-warning-bg px-1.5 text-[11px] font-semibold tabular-nums text-warning-text">{geral.clientesComPendencia}</span>}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
-            <p className="mt-2.5 text-[13px] text-muted-foreground">{AJUDA[abaAtual.ajuda].texto}</p>
-          </div>
+        {/* Busca, filtros, números e gráficos só valem para as abas do relatório; a revisão usa todos os leads. */}
+        {aba !== "revisao" && (
+          <>
+            {usuario.lider && (
+              <section
+                aria-label="Revisão de quem indica"
+                className="flex flex-col gap-3 rounded-(--radius-v2-xl) border border-brand-gold/50 bg-brand-cream px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex items-start gap-3">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-navy">
+                    <PenLine className="size-4 text-brand-gold" aria-hidden />
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">
+                      Revise quem indicou os leads da sua equipe
+                      {!revisoesAoVivo.carregando && aFazerRevisao > 0 && <span className="font-normal text-muted-foreground"> · {plural(aFazerRevisao, "pessoa falta", "pessoas faltam")}</span>}
+                    </p>
+                    <p className="mt-0.5 text-[13px] text-muted-foreground">
+                      Combinado na reunião dos sócios: confira o nome, o tipo e a empresa de quem indicou cada lead. Uma pessoa de cada vez, em poucos minutos.
+                    </p>
+                  </div>
+                </div>
+                <Button type="button" onClick={irParaRevisao} className="shrink-0">
+                  Ir para a revisão <ArrowRight className="ml-1.5 size-4" aria-hidden />
+                </Button>
+              </section>
+            )}
+            <section aria-label="Contexto, busca e filtros" className="rounded-(--radius-v2-xl) border border-border bg-white">
+              {/* Contexto: período, data dos dados e fontes */}
+              <div className="flex flex-col gap-3 rounded-t-(--radius-v2-xl) border-b border-border bg-surface-subtle px-4 py-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CalendarRange className="size-4" aria-hidden />
+                    <span>
+                      Indicações de <strong className="font-semibold text-foreground">{dataBr(relatorio.carga.periodoInicio)}</strong> a <strong className="font-semibold text-foreground">{dataBr(relatorio.carga.periodoFim)}</strong>
+                    </span>
+                    <Ajuda chave="periodo" />
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    Dados de <span className="tabular-nums text-foreground">{new Date(relatorio.carga.geradoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: BR_TIMEZONE })}</span>
+                    <Ajuda chave="atualizadoEm" />
+                  </span>
+                  {relatorio.carga.auditoria && <SeloAuditoria auditoria={relatorio.carga.auditoria} onAbrir={() => setAba("conferencia")} />}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                    Fontes <Ajuda chave="fontes" />
+                  </span>
+                  <FontesDados ajuda={AJUDA_FONTES} />
+                </div>
+              </div>
 
-          <TabsContent value="revisao">
-            <AbaRevisao rows={base} pessoas={pessoas} usuario={usuario} onAbrirLead={(dealId) => setDetalhe(todas.find((r) => r.dealId === dealId) ?? null)} />
+              {/* Busca e filtros: valem para a tela inteira */}
+              <div className="flex flex-col gap-3 px-4 py-3">
+                <div className="flex flex-col gap-3 xl:flex-row xl:flex-wrap xl:items-center">
+                  <BuscaGlobal valor={filtros.busca} onChange={(v) => muda("busca", v)} todas={todas} pessoas={pessoas} onIndicador={abrirIndicador} onCliente={setDetalhe} />
+                  <div className="flex items-center gap-1.5">
+                    <SegmentedTabs label="Ano da indicação" value={filtros.ano} onChange={(v) => muda("ano", v)} options={[{ key: "todos", label: "24 meses" }, ...anos.map((a) => ({ key: a, label: a }))]} />
+                    <Ajuda chave="filtroAno" />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-medium text-muted-foreground">Valores</span>
+                    <SegmentedTabs<ModoValores>
+                      label={verRepasses ? "Honorários e repasses de" : "Honorários de"}
+                      value={modo}
+                      onChange={setModo}
+                      options={[
+                        { key: "contrato", label: "Contrato da indicação" },
+                        { key: "cliente", label: "Cliente inteiro" },
+                      ]}
+                    />
+                    <Ajuda chave="modoValores" />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <FiltroSelect rotulo="Tipo" chave="filtroTipoIndicacao" valor={filtros.tipo} onChange={(v) => muda("tipo", v)} opcoes={opcoes.tipos} />
+                  <FiltroSelect rotulo="Área" chave="filtroArea" valor={filtros.area} onChange={(v) => muda("area", v)} opcoes={opcoes.areas} />
+                  <FiltroSelect rotulo="Situação" chave="filtroSituacao" valor={filtros.situacao} onChange={(v) => muda("situacao", v as IndicacaoStatus | null)} opcoes={opcoes.situacoes} />
+                  <FiltroSelect rotulo="Assinatura" chave="filtroAssinatura" valor={filtros.assinatura} onChange={(v) => muda("assinatura", v as SituacaoAssinatura | null)} opcoes={opcoes.assinaturas} />
+                  <span className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-pressed={filtros.pendencia}
+                      onClick={() => muda("pendencia", !filtros.pendencia)}
+                      className={cn("inline-flex h-9 items-center gap-1.5 rounded-(--radius-v2-md) border px-3 text-[13px] font-medium transition-colors", filtros.pendencia ? "border-warning-border bg-warning-bg text-warning-text" : "border-input bg-white text-neutral-700 hover:bg-neutral-50", focusRing)}
+                    >
+                      <TriangleAlert className="size-3.5" aria-hidden />
+                      Só com pendência
+                      <span className="tabular-nums opacity-70">{opcoes.pendencias}</span>
+                    </button>
+                    <Ajuda chave="filtroPendencia" />
+                  </span>
+                </div>
+              </div>
+
+              {filtrado && <FiltrosAtivos filtros={filtros} todas={todas} pessoas={pessoas} total={todas.length} mostrando={base.length} onMuda={muda} onLimpar={() => setFiltros(SEM_FILTRO)} />}
+            </section>
+
+            {/* KPIs */}
+            <section aria-label="Resumo" className={cn("grid gap-px overflow-hidden rounded-(--radius-v2-xl) border border-border bg-border sm:grid-cols-2", verRepasses ? "xl:grid-cols-4" : "xl:grid-cols-3")}>
+              <Kpi icone={Handshake} rotulo="Indicações" chave="kpiIndicacoes" valor={geral.indicacoes.toLocaleString("pt-BR")}>
+                <BarraComposicao ganhas={geral.ganhas} emAndamento={geral.emAndamento} perdidas={geral.perdidas} />
+                <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-[2px] bg-chart-2" aria-hidden />
+                    {geral.ganhas} ganhas
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-[2px] bg-chart-1" aria-hidden />
+                    {geral.emAndamento} em andamento
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className={cn("size-2 rounded-[2px]", COR_PERDIDA)} aria-hidden />
+                    {geral.perdidas} perdidas
+                  </span>
+                </p>
+                <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                  feitas por {plural(geral.indicadores, "pessoa ou empresa", "pessoas e empresas")} <Ajuda chave="kpiIndicadores" />
+                </p>
+              </Kpi>
+              <Kpi icone={Trophy} rotulo="Clientes ganhos" chave="kpiGanhos" valor={geral.ganhas.toLocaleString("pt-BR")} lateral={<Anel valor={geral.conversao} />}>
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <strong className="font-semibold text-foreground">{pct(geral.conversao)}</strong> de conversão <Ajuda chave="kpiConversao" />
+                </p>
+              </Kpi>
+              <Kpi icone={Banknote} rotulo={modo === "cliente" ? "Pago pelos clientes" : "Honorários recebidos"} chave="kpiHonorarios" valor={money(geral.recebido)}>
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <span className={cn(geral.abertoVencido > 0 && "font-semibold text-warning-text")}>{money(geral.abertoVencido)}</span> vencidos em aberto <Ajuda chave="kpiVencidoAberto" />
+                </p>
+              </Kpi>
+              {verRepasses && (
+                <Kpi icone={HandCoins} rotulo={modo === "cliente" ? "Repasses pagos (cliente)" : "Repasses pagos (contrato)"} chave="kpiRepasses" valor={money(geral.repassesPagos)}>
+                  <Barra valor={geral.repassesPagos} max={geral.recebido} cor="bg-chart-3" />
+                  <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+                    <strong className="font-semibold text-foreground">{pct(geral.recebido > 0 ? geral.repassesPagos / geral.recebido : null, 1)}</strong> dos honorários recebidos <Ajuda chave="kpiRepassesPercentual" />
+                  </p>
+                </Kpi>
+              )}
+            </section>
+
+            {/* Evolução + por tipo */}
+            <div className="grid gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+              <Panel title="Evolução das indicações" description="Por mês em que o negócio foi criado no RD. Passe o mouse numa coluna para ver o mês." info={AJUDA.porMes.texto} action={<Legenda />}>
+                {serie.length > 0 ? <EvolucaoMensal serie={serie} altura={290} /> : <Vazio texto="Nenhuma indicação com esses filtros." />}
+              </Panel>
+              <PorTipo tipos={tipos} tipoAtivo={filtros.tipo} onTipo={(t) => muda("tipo", t)} />
+            </div>
+          </>
+        )}
+
+        <TabsContent value="revisao">
+          <AbaRevisao
+            rows={relatorio.indicacoes}
+            pessoas={pessoas}
+            fotosLideres={relatorio.fotosLideres}
+            usuario={usuario}
+            revisoesAoVivo={revisoesAoVivo}
+            onAbrirLead={(dealId) => setDetalhe(todas.find((r) => r.dealId === dealId) ?? null)}
+          />
+        </TabsContent>
+        <TabsContent value="indicadores">
+          <AbaIndicadores rows={base} pessoas={pessoas} onIndicador={abrirIndicador} verRepasses={verRepasses} />
+        </TabsContent>
+        <TabsContent value="clientes">
+          <AbaClientes rows={base} pessoas={pessoas} indicador={filtros.indicador} situacaoGlobal={filtros.situacao} onLimparIndicador={() => muda("indicador", null)} onAbrir={setDetalhe} verRepasses={verRepasses} />
+        </TabsContent>
+        <TabsContent value="servicos">
+          <AbaServicos rows={base} />
+        </TabsContent>
+        {verRepasses && (
+          <TabsContent value="repasses">
+            <AbaRepasses relatorio={relatorio} rows={base} filtrado={filtrado} pessoas={pessoas} onAbrir={(dealId) => setDetalhe(todas.find((r) => r.dealId === dealId) ?? null)} />
           </TabsContent>
-          <TabsContent value="indicadores">
-            <AbaIndicadores rows={base} pessoas={pessoas} onIndicador={abrirIndicador} verRepasses={verRepasses} />
-          </TabsContent>
-          <TabsContent value="clientes">
-            <AbaClientes rows={base} pessoas={pessoas} indicador={filtros.indicador} situacaoGlobal={filtros.situacao} onLimparIndicador={() => muda("indicador", null)} onAbrir={setDetalhe} verRepasses={verRepasses} />
-          </TabsContent>
-          <TabsContent value="servicos">
-            <AbaServicos rows={base} />
-          </TabsContent>
-          {verRepasses && (
-            <TabsContent value="repasses">
-              <AbaRepasses relatorio={relatorio} rows={base} filtrado={filtrado} pessoas={pessoas} onAbrir={(dealId) => setDetalhe(todas.find((r) => r.dealId === dealId) ?? null)} />
-            </TabsContent>
-          )}
-          <TabsContent value="conferencia">
-            <AbaConferencia rows={base} pessoas={pessoas} onAbrir={setDetalhe} auditoria={relatorio.carga.auditoria} />
-          </TabsContent>
-        </Tabs>
-      </div>
+        )}
+        <TabsContent value="conferencia">
+          <AbaConferencia rows={base} pessoas={pessoas} onAbrir={setDetalhe} auditoria={relatorio.carga.auditoria} />
+        </TabsContent>
+      </Tabs>
       <IndicacaoDrawer row={detalhe ? (originais.get(detalhe.dealId) ?? detalhe) : null} pessoas={pessoas} onClose={() => setDetalhe(null)} verRepasses={verRepasses} />
     </TooltipProvider>
   );
