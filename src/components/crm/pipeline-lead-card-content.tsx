@@ -23,6 +23,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SignerAppUserLookup } from "@/lib/crm/signer-avatar-catalog";
 import { isRdKanbanViewOnlyLead } from "@/lib/crm/rd-kanban-view";
+import { isEscopoPelasAreasEnabled } from "@/lib/crm/documentos-por-arquivo";
 import { OPPORTUNITY_STAGE_LABELS } from "@/lib/crm/stage-labels";
 import { getLeadPipelineSituation } from "@/modules/crm/application/lead-pipeline-situation";
 import type { DemandType, Oportunidade } from "@/modules/crm/domain/entities";
@@ -233,7 +234,7 @@ export function PipelineLeadCardContent({
     Boolean(item.dueAreaTasksSummary?.total);
   const showMeetingInfo = item.etapa === "reuniao";
   const showPropostaEscopoDetails =
-    item.etapa === "confeccao_proposta" && Boolean(item.propostaEscopoSummary?.total);
+    item.etapa === "confeccao_proposta" && isEscopoPelasAreasEnabled() && Boolean(item.propostaEscopoSummary?.total);
   const showPropostaEnviadaPanel = item.etapa === "proposta_enviada";
   const showContractElaborationPanel =
     item.etapa === "confeccao_contrato" || item.etapa === "contrato_elaborado";

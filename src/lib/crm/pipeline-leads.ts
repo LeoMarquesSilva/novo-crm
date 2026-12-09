@@ -14,6 +14,7 @@ import { resolveSolicitanteInternoDisplay } from "@/lib/crm/resolve-app-user-dis
 import type { SignerAppUserLookup } from "@/lib/crm/signer-avatar-catalog";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { selectInChunks } from "@/lib/supabase/select-in-chunks";
+import { isEscopoPelasAreasEnabled } from "@/lib/crm/documentos-por-arquivo";
 import { overlayOfficialAvatars } from "@/lib/official-photos/overlay";
 import type { Oportunidade } from "@/modules/crm/domain/entities";
 
@@ -318,12 +319,16 @@ export async function loadPipelineLeads() {
           .select("oportunidade_id, solicitante_nome, local_reuniao, data_reuniao, horario_reuniao")
           .in("oportunidade_id", ids),
       ),
-      selectInChunks(opportunityIds, (ids) =>
-        supabase
-          .from("proposta_escopo_solicitacao")
-          .select("oportunidade_id, area_key, concluido_em")
-          .in("oportunidade_id", ids),
-      ),
+      // Escopo pelas áreas desligado (09/12/2026): o cartão não mostra quais áreas faltam enviar,
+      // nem para os leads que já tinham o pedido de escopo de antes.
+      isEscopoPelasAreasEnabled()
+        ? selectInChunks(opportunityIds, (ids) =>
+            supabase
+              .from("proposta_escopo_solicitacao")
+              .select("oportunidade_id, area_key, concluido_em")
+              .in("oportunidade_id", ids),
+          )
+        : Promise.resolve({ data: [] as Array<{ oportunidade_id: string; area_key: string; concluido_em: string | null }> }),
     ]);
   if (leadIntakeError) throw leadIntakeError;
 
