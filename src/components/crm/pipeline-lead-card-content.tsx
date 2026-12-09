@@ -309,12 +309,8 @@ export function PipelineLeadCardContent({
 
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Nome do lead
-          </p>
-          <p className="mt-0.5 text-[13px] font-semibold leading-snug tracking-tight text-foreground">
-            {item.solicitante}
-          </p>
+          {/* Sem o rótulo "Nome do lead" em cima (teste de usabilidade de 08/12/2026): o nome é o título do cartão. */}
+          <p className="text-sm font-semibold leading-snug tracking-tight text-foreground">{item.solicitante}</p>
         </div>
         {showOpenLink ? (
           <Link
@@ -336,7 +332,7 @@ export function PipelineLeadCardContent({
       {mesmoUsuarioSolicitanteEResponsavel ? (
         <div className="mt-2">
           <AvatarNameBlock
-            label="Solicitante e responsável"
+            label="Captador e responsável"
             name={item.ownerUserName!}
             imageUrl={item.ownerUserAvatarUrl ?? item.solicitanteUsuarioAvatarUrl}
           />
@@ -346,7 +342,7 @@ export function PipelineLeadCardContent({
           {temSolicitanteUsuario ? (
             <div className="mt-2">
               <AvatarNameBlock
-                label="Solicitante (usuário)"
+                label="Captador"
                 name={item.solicitanteUsuarioNome!}
                 imageUrl={item.solicitanteUsuarioAvatarUrl}
               />
@@ -356,7 +352,7 @@ export function PipelineLeadCardContent({
           {temResponsavel ? (
             <div className="mt-2">
               <AvatarNameBlock
-                label="Responsável (usuário)"
+                label="Responsável"
                 name={item.ownerUserName!}
                 imageUrl={item.ownerUserAvatarUrl}
               />

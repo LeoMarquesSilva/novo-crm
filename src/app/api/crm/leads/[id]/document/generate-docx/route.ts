@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeadActionApi } from "@/lib/auth/crm-actor";
+import { montadorInativoResponse } from "@/lib/crm/documentos-por-arquivo-server";
 import { proposalDocxStream } from "@/lib/crm/proposta-docx-stream";
 import { proposalRenderRequestSchema } from "@/lib/crm/proposta-render-request";
 import { generatePropostaFile } from "@/lib/crm/generate-proposta-file";
@@ -16,6 +17,9 @@ export async function POST(
   try {
     const auth = await requireLeadActionApi({ action: "proposal.manage" });
     if (!auth.ok) return auth.response;
+    // Proposta/contrato por arquivo: montador inativo.
+    const inativo = montadorInativoResponse();
+    if (inativo) return inativo;
 
     const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
     if (!parsed.success) {

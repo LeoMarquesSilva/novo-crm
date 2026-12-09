@@ -28,7 +28,11 @@ export type LeadActivityKind =
   | "contrato_ativado"
   | "rd_migrado"
   | "rd_migracao_concluida"
-  | "whatsapp_enviado";
+  | "whatsapp_enviado"
+  /** Proposta/contrato por arquivo (03/12/2026). */
+  | "proposta_arquivo_enviado"
+  | "contrato_pedido_enviado"
+  | "contrato_arquivo_enviado";
 
 export async function recordLeadActivityEvent(
   supabase: SupabaseClient,

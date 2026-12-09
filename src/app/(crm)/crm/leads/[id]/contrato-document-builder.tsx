@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatDateBrAt } from "@/lib/format-datetime";
 import { useCrmActor } from "@/components/crm/crm-session-context";
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 import { SendContractSignatureDialog } from "@/components/crm/contracts/send-contract-signature-dialog";
 import { canPerformLeadAction } from "@/lib/auth/crm-access-policy";
 import {
@@ -106,6 +107,7 @@ import {
 } from "@/lib/crm/contract-send-gate";
 import { useOportunidadeRealtime } from "@/lib/crm/use-d4sign-realtime";
 import { D4SignViewDialog } from "@/components/crm/d4sign-view-dialog";
+import { D4SignLogo } from "@/components/crm/crm-marcas";
 import {
   contractAreaTogglesFromProposal,
   mergeInheritedContractAreaToggles,
@@ -1895,7 +1897,11 @@ const D4SIGN_STATUS_LABELS: Record<string, { label: string; color: string }> = {
   "4":        { label: "Cancelado",               color: "text-danger-text bg-danger-bg border-danger-border" },
 };
 
-function D4SignSendSection({
+/** Proposta/contrato por arquivo (03/12/2026): textos da seção de assinatura. */
+const PORARQUIVO = isDocumentUploadMode();
+
+/** Também usada pela aba Contrato no modo por arquivo (`contrato-arquivo-hub.tsx`). */
+export function D4SignSendSection({
   lead,
   pending,
   reviewTask,
@@ -1932,14 +1938,17 @@ function D4SignSendSection({
     <div className="overflow-hidden rounded-(--radius-v2-xl) border border-border bg-white">
       {/* Header */}
       <div className="flex items-center gap-3 border-b border-border bg-surface-subtle px-5 py-3.5">
-        <span className={cn(
-          "flex size-7 shrink-0 items-center justify-center rounded-lg",
-          isSigned ? "bg-success-bg text-success-text" : alreadySent ? "bg-info-bg text-info-text" : "bg-surface-subtle text-muted-foreground",
-        )}>
-          {isSigned ? <CheckCircle2 className="size-4" aria-hidden /> : <Send className="size-4" aria-hidden />}
+        <span className="relative inline-flex shrink-0">
+          <D4SignLogo />
+          {isSigned ? (
+            <CheckCircle2
+              className="absolute -bottom-1 -right-1 size-4 rounded-full bg-white text-success-text"
+              aria-label="Assinado"
+            />
+          ) : null}
         </span>
         <div>
-          <p className="text-sm font-bold text-foreground">Assinatura Digital — D4Sign</p>
+          <p className="text-sm font-bold text-foreground">Assinatura digital na D4Sign</p>
           {statusInfo ? (
             <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-bold", statusInfo.color)}>
               {statusInfo.label}
@@ -1947,8 +1956,12 @@ function D4SignSendSection({
           ) : (
             <p className="text-xs text-muted-foreground">
               {reviewApproved
-                ? "Revisão aprovada — pronto para enviar à D4Sign"
-                : "Envio liberado após ok da área Societário e Contratos"}
+                ? PORARQUIVO
+                  ? "Contrato pronto — pode enviar à D4Sign"
+                  : "Revisão aprovada — pronto para enviar à D4Sign"
+                : PORARQUIVO
+                  ? "Envio liberado quando a equipe de contratos marcar o contrato como pronto"
+                  : "Envio liberado após ok da área Societário e Contratos"}
             </p>
           )}
         </div>
@@ -2018,20 +2031,26 @@ function D4SignSendSection({
         )}
 
         {/* Revisão Societário — gate de envio */}
-        {!isSigned && !reviewApproved && reviewBlockReason ? (
+        {!isSigned && !reviewApproved && reviewBlockReason && !PORARQUIVO ? (
           <div className="rounded-xl border border-info-border bg-info-bg p-3.5 space-y-2">
             <div className="flex items-start gap-2">
               <ClipboardList className="mt-0.5 size-4 shrink-0 text-info-text" aria-hidden />
               <div>
-                <p className="text-xs font-bold text-info-text">Envio bloqueado — revisão pendente</p>
+                <p className="text-xs font-bold text-info-text">
+                  {PORARQUIVO ? "Envio bloqueado — contrato ainda não está pronto" : "Envio bloqueado — revisão pendente"}
+                </p>
                 <p className="mt-1 text-xs text-info-text">{reviewBlockReason}</p>
                 {reviewTask ? (
                   <p className="mt-2 text-xs font-semibold text-info-text">
                     Status:{" "}
                     {reviewTask.status === "pendente"
-                      ? "Aguardando revisão"
+                      ? PORARQUIVO
+                        ? "Aguardando a equipe de contratos"
+                        : "Aguardando revisão"
                       : reviewTask.status === "em_revisao"
-                        ? "Em revisão"
+                        ? PORARQUIVO
+                          ? "Em elaboração"
+                          : "Em revisão"
                         : "Concluída"}
                   </p>
                 ) : null}
@@ -2044,7 +2063,9 @@ function D4SignSendSection({
           <div className="rounded-xl border border-success-border bg-success-bg px-3.5 py-2.5 flex items-center gap-2">
             <CheckCircle2 className="size-4 shrink-0 text-success-text" aria-hidden />
             <p className="text-xs font-semibold text-success-text">
-              Revisão Societário e Contratos concluída — envio liberado.
+              {PORARQUIVO
+                ? "Contrato pronto pela equipe de contratos — envio liberado."
+                : "Revisão Societário e Contratos concluída — envio liberado."}
             </p>
           </div>
         ) : null}

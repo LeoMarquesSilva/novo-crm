@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireLeadActionApi } from "@/lib/auth/crm-actor";
+import { montadorInativoResponse } from "@/lib/crm/documentos-por-arquivo-server";
 import { z } from "zod";
 import {
   buildContratoDocumentSnapshot,
@@ -35,6 +36,9 @@ export async function POST(
   try {
     const auth = await requireLeadActionApi({ action: "contract.edit" });
     if (!auth.ok) return auth.response;
+    // Proposta/contrato por arquivo: montador inativo.
+    const inativo = montadorInativoResponse();
+    if (inativo) return inativo;
 
     const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
     if (!parsed.success) {

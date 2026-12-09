@@ -7,12 +7,25 @@
  */
 const PARTICULAS = new Set(["da", "das", "de", "do", "dos", "e", "di", "du", "del", "van", "von"]);
 
+/** Sigla: 2 ou 3 letras ("UX", "TI", "CEO"); sobrenome maior em maiúsculas ("SILVA") é corrigido. */
+function siglaComTamanho(palavra: string): boolean {
+  const letras = palavra.match(/\p{L}/gu)?.length ?? 0;
+  return letras >= 2 && letras <= 3;
+}
+
 export function maskNomePessoa(value: string): string {
   let indice = 0;
+  // Sigla digitada de propósito ("Carla Teste UX", "João TI"): num nome que não está todo em
+  // maiúsculas, a palavra toda em maiúsculas de 2 ou 3 letras fica como veio. Nome todo em maiúsculas
+  // (caps lock) continua virando "Lucas Dourado". Teste de usabilidade de 08/12/2026.
+  const tudoMaiusculo = value === value.toLocaleUpperCase("pt-BR");
   return value.replace(/\S+/g, (palavra) => {
     const atual = indice++;
     const minuscula = palavra.toLocaleLowerCase("pt-BR");
     if (atual > 0 && PARTICULAS.has(minuscula)) return minuscula;
+    if (!tudoMaiusculo && siglaComTamanho(palavra) && palavra === palavra.toLocaleUpperCase("pt-BR")) {
+      return palavra;
+    }
     return minuscula.replace(/(^|[-'’])(\p{L})/gu, (_, separador: string, letra: string) =>
       separador + letra.toLocaleUpperCase("pt-BR"),
     );

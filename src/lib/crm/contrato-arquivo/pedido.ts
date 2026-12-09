@@ -1,0 +1,150 @@
+import { z } from "zod";
+
+import { CONTRACT_ADJUSTMENT_INDICES, CONTRACT_ADJUSTMENT_PERIODS } from "@/lib/crm/contract-engine/adjustment";
+import type { ContractAdjustmentIndex } from "@/lib/crm/contract-engine/types";
+
+/**
+ * Pedido do contrato à equipe de contratos (proposta/contrato por arquivo, 03/12/2026).
+ *
+ * Ao chegar em Elaboração do Contrato, o responsável confere os dados da proposta e preenche o
+ * que a equipe de Societário e Contratos precisa para montar o Word. Os campos que já existem
+ * no funil gravam nos mesmos códigos (`cc_*`, `cp_gestor_contrato`, `cp_primeiro_vencimento`),
+ * que o resto do CRM já lê; o reajuste grava em `contract_adjustment` (mesma chave do montador),
+ * e o resto em `document_instances.data_json.pedido_contrato` do contrato.
+ */
+
+/** Campo do funil ↔ chave do formulário do pedido. */
+export const PEDIDO_CONTRATO_FIELD_CODES = {
+  tipoInstrumento: "cc_tipo_instrumento",
+  tipoPagamento: "cc_tipo_pagamento",
+  valores: "cc_valores",
+  objeto: "cc_objeto",
+  prazo: "cc_prazo_revisao",
+  gestorContratoId: "cp_gestor_contrato",
+  primeiroVencimento: "cp_primeiro_vencimento",
+} as const;
+
+export type PedidoContratoFieldKey = keyof typeof PEDIDO_CONTRATO_FIELD_CODES;
+
+const ymd = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use uma data válida (dd/mm/aaaa).");
+
+export const pedidoContratoSchema = z.object({
+  tipoInstrumento: z.string().trim().min(1, "Escolha o tipo de instrumento.").max(200),
+  tipoPagamento: z.string().trim().min(1, "Escolha o tipo de pagamento.").max(200),
+  valores: z.string().trim().min(1, "Informe os honorários e o vencimento.").max(4000),
+  objeto: z.string().trim().max(6000).default(""),
+  gestorContratoId: z.string().trim().uuid("Gestor do contrato inválido.").nullable().default(null),
+  primeiroVencimento: ymd.or(z.literal("")).default(""),
+  reajusteIndice: z.enum(CONTRACT_ADJUSTMENT_INDICES as unknown as [ContractAdjustmentIndex, ...ContractAdjustmentIndex[]], {
+    message: "Escolha o índice de reajuste (ou Sem reajuste).",
+  }),
+  reajustePeriodicidade: z.number().int().min(1).max(120).nullable().default(12),
+  vigencia: z.string().trim().min(1, "Informe a vigência do contrato.").max(500),
+  signatarioNome: z.string().trim().max(160).default(""),
+  signatarioEmail: z.string().trim().email("E-mail de quem assina pelo cliente inválido.").or(z.literal("")).default(""),
+  observacoes: z.string().trim().max(4000).default(""),
+  prazo: ymd.refine((v) => v.length > 0, "Informe até quando a equipe de contratos deve entregar."),
+});
+
+export type PedidoContratoInput = z.infer<typeof pedidoContratoSchema>;
+
+/** Parte do pedido que não tem campo no funil (`data_json.pedido_contrato`). */
+export type PedidoContratoGravado = {
+  vigencia: string;
+  signatarioNome: string;
+  signatarioEmail: string;
+  observacoes: string;
+  enviadoEm: string;
+  enviadoPorAppUserId: string;
+  enviadoPorNome: string | null;
+  /**
+   * Cópia do que foi enviado nos campos do funil: vale quando o campo não está configurado no
+   * banco (a gravação em `field_values` pula campo sem definição).
+   */
+  campos?: Partial<Record<PedidoContratoFieldKey, string>>;
+};
+
+export const PEDIDO_CONTRATO_DATA_KEY = "pedido_contrato";
+
+export function parsePedidoContratoGravado(dataJson: unknown): PedidoContratoGravado | null {
+  if (!dataJson || typeof dataJson !== "object" || Array.isArray(dataJson)) return null;
+  const raw = (dataJson as Record<string, unknown>)[PEDIDO_CONTRATO_DATA_KEY];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  if (!str(o.enviadoEm)) return null;
+  const camposRaw = o.campos && typeof o.campos === "object" && !Array.isArray(o.campos) ? (o.campos as Record<string, unknown>) : {};
+  const campos: Partial<Record<PedidoContratoFieldKey, string>> = {};
+  for (const key of Object.keys(PEDIDO_CONTRATO_FIELD_CODES) as PedidoContratoFieldKey[]) {
+    if (typeof camposRaw[key] === "string") campos[key] = camposRaw[key] as string;
+  }
+  return {
+    campos,
+    vigencia: str(o.vigencia),
+    signatarioNome: str(o.signatarioNome),
+    signatarioEmail: str(o.signatarioEmail),
+    observacoes: str(o.observacoes),
+    enviadoEm: str(o.enviadoEm),
+    enviadoPorAppUserId: str(o.enviadoPorAppUserId),
+    enviadoPorNome: typeof o.enviadoPorNome === "string" ? o.enviadoPorNome : null,
+  };
+}
+
+export const PEDIDO_REAJUSTE_INDICES = CONTRACT_ADJUSTMENT_INDICES;
+export const PEDIDO_REAJUSTE_PERIODOS = CONTRACT_ADJUSTMENT_PERIODS;
+
+/** Valores iniciais do formulário: o que já foi gravado, senão o que a proposta sugere. */
+export function buildPedidoContratoDefaults(params: {
+  fieldByCode: Record<string, string>;
+  gravado: PedidoContratoGravado | null;
+  adjustment: { index: ContractAdjustmentIndex; periodMonths: number | null } | null;
+  areasTexto: Array<{ area: string; textoLivre: string; investimentoLivre: string }>;
+  /** Decisor do cadastro do lead: sugestão de quem assina quando o ponto focal está vazio. */
+  decisor?: { nome: string; email: string } | null;
+}): Omit<PedidoContratoInput, "reajusteIndice"> & { reajusteIndice: ContractAdjustmentIndex | "" } {
+  // Campo do funil gravado prevalece; sem ele, a cópia guardada no pedido.
+  const copia = params.gravado?.campos ?? {};
+  const f: Record<string, string> = { ...params.fieldByCode };
+  for (const [key, code] of Object.entries(PEDIDO_CONTRATO_FIELD_CODES) as Array<[PedidoContratoFieldKey, string]>) {
+    if (!f[code]?.trim() && copia[key]?.trim()) f[code] = copia[key]!;
+  }
+  const honorariosDasAreas = params.areasTexto
+    .filter((a) => a.investimentoLivre.trim())
+    .map((a) => (params.areasTexto.length > 1 ? `${a.area}: ${a.investimentoLivre.trim()}` : a.investimentoLivre.trim()))
+    .join("\n");
+  const prazo = (f.cc_prazo_revisao ?? "").slice(0, 10);
+  const primeiroVencimento = (f.cp_primeiro_vencimento ?? "").slice(0, 10);
+  // Quem assina: ponto focal da proposta; sem ele, o decisor do cadastro (teste de usabilidade de
+  // 08/12/2026: o e-mail do decisor tinha de ser digitado de novo). O e-mail do decisor só completa o
+  // ponto focal quando é a mesma pessoa.
+  const focalNome = (f.cp_nome_focal ?? "").trim();
+  const focalEmail = (f.cp_email_focal ?? "").trim();
+  const decisorNome = params.decisor?.nome.trim() ?? "";
+  const decisorEmail = params.decisor?.email.trim() ?? "";
+  const mesmaPessoa = !focalNome || focalNome.toLocaleLowerCase("pt-BR") === decisorNome.toLocaleLowerCase("pt-BR");
+  return {
+    tipoInstrumento: f.cc_tipo_instrumento ?? "",
+    tipoPagamento: f.cc_tipo_pagamento ?? "",
+    valores: f.cc_valores?.trim() ? f.cc_valores : honorariosDasAreas,
+    objeto: f.cc_objeto?.trim() ? f.cc_objeto : (f.cp_objeto_proposta ?? ""),
+    gestorContratoId: /^[0-9a-f-]{36}$/i.test(f.cp_gestor_contrato ?? "") ? f.cp_gestor_contrato! : null,
+    primeiroVencimento: /^\d{4}-\d{2}-\d{2}$/.test(primeiroVencimento) ? primeiroVencimento : "",
+    reajusteIndice: params.adjustment?.index ?? "",
+    reajustePeriodicidade: params.adjustment?.periodMonths ?? 12,
+    vigencia: params.gravado?.vigencia ?? "",
+    signatarioNome: params.gravado?.signatarioNome || focalNome || decisorNome,
+    signatarioEmail: params.gravado?.signatarioEmail || focalEmail || (mesmaPessoa ? decisorEmail : ""),
+    observacoes: params.gravado?.observacoes ?? "",
+    prazo: /^\d{4}-\d{2}-\d{2}$/.test(prazo) ? prazo : "",
+  };
+}
+
+/** Texto da tarefa de revisão (aparece no cartão e no aviso da equipe de contratos). */
+export function pedidoObservacaoResumo(input: Pick<PedidoContratoInput, "tipoInstrumento" | "vigencia" | "observacoes">): string {
+  const partes = [`${input.tipoInstrumento} · vigência: ${input.vigencia}`];
+  if (input.observacoes.trim()) partes.push(input.observacoes.trim());
+  return partes.join("\n").slice(0, 2000);
+}

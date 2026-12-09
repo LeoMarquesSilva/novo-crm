@@ -826,8 +826,10 @@ export async function POST(request: Request) {
         : String(raw ?? "").trim();
       if (areasStr) {
         try {
+          const dataLimite = mergedFormValues["cp_prazo_entrega"];
           await syncPropostaEscopoSolicitacoesForOportunidade(supabase, opportunityId, areasStr, {
             originado_por: originadoPor,
+            dataLimite: typeof dataLimite === "string" && dataLimite.trim() ? dataLimite : null,
           });
         } catch (e) {
           console.error("syncPropostaEscopoSolicitacoesForOportunidade", e);

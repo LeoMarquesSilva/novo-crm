@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   BriefcaseBusiness,
   Handshake,
+  History,
   Info,
   Loader2,
   MonitorUp,
@@ -53,7 +54,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { getAreaLucideIcon } from "@/lib/crm/area-lucide-icon";
+import { getAreaLucideIcon, PracticeAreaIconBadge } from "@/lib/crm/area-lucide-icon";
 import { Button } from "@/components/ui/button";
 import { DateInputBr } from "@/components/ui/date-input-br";
 import { TimeInputBr } from "@/components/ui/time-input-br";
@@ -85,6 +86,15 @@ import type { ClienteCadastroRow } from "@/lib/crm/cliente-cadastro-cp-fields";
 import type { CnpjLookupResult } from "@/lib/crm/cnpj-lookup";
 import type { ClienteContratoResumo } from "@/lib/crm/lookup-cliente-by-document";
 import { proximoDiaUtil } from "@/lib/dias-uteis";
+import {
+  apagarRascunho,
+  gravarRascunho,
+  lerRascunho,
+  resumoDoRascunho,
+  type NovoLeadRascunho,
+  type NovoLeadRascunhoDados,
+} from "@/lib/crm/novo-lead-rascunho";
+import { tempoRelativoBr } from "@/lib/tempo-relativo";
 
 interface NewDemandFormProps {
   /**
@@ -491,6 +501,9 @@ export function NewDemandForm({ onSuccess, onRequestClose }: NewDemandFormProps)
   /** Etapa em que o usuário tentou avançar com pendência: a partir daí os erros aparecem nos campos. */
   const [validatedStep, setValidatedStep] = useState<WizardStepId | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ field: string; nonce: number } | null>(null);
+  /** Rascunho guardado neste navegador, esperando a pessoa escolher continuar ou descartar. */
+  const [rascunhoOferecido, setRascunhoOferecido] = useState<NovoLeadRascunho | null>(null);
+  const [rascunhoLido, setRascunhoLido] = useState(false);
 
   const isCrossSelling = tipoLead === "Cross Selling";
   const isLeadDigital = tipoLead === "Lead Digital";
@@ -625,6 +638,110 @@ export function NewDemandForm({ onSuccess, onRequestClose }: NewDemandFormProps)
     areasAnalise.length > 0 ||
     Boolean(prazoDue || dataReuniao || localReuniao.trim());
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+
+  // Rascunho (teste de usabilidade de 08/12/2026): recarregar a página ou fechar sem querer perdia os 6
+  // passos. Ao abrir, oferece o rascunho deste usuário; enquanto a pessoa digita, guarda a cada pausa.
+  const usuarioDoRascunho = currentUser?.id ?? null;
+  useEffect(() => {
+    if (!usuarioDoRascunho || rascunhoLido) return;
+    const timer = window.setTimeout(() => {
+      setRascunhoOferecido(lerRascunho(window.localStorage, usuarioDoRascunho));
+      setRascunhoLido(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [usuarioDoRascunho, rascunhoLido]);
+
+  const dadosDoRascunho: NovoLeadRascunhoDados = {
+    solicitanteUserId,
+    dueDiligence,
+    prazoDue,
+    horarioDue,
+    empresas: empresas.map((item) => ({ ...item })),
+    areasAnalise,
+    areasAnaliseEditadas,
+    aditivoClientId,
+    localReuniao,
+    dataReuniao,
+    horarioReuniao,
+    tipoLead,
+    tipoIndicacao,
+    plataforma,
+    areasCrossSelling,
+    decisor,
+    decisorTelefone,
+    decisorEmail,
+    nomeIndicacaoMode,
+    nomeIndicacaoExisting,
+    nomeIndicacaoNew,
+    nomeIndicacaoColaboradorId,
+    relacaoContrato,
+    contratoBaseId,
+  };
+  const rascunhoJson = JSON.stringify(dadosDoRascunho);
+  useEffect(() => {
+    // Com o aviso de continuar na tela, nada é gravado por cima do rascunho antigo.
+    if (!usuarioDoRascunho || !rascunhoLido || rascunhoOferecido || isSaving) return;
+    const timer = window.setTimeout(() => {
+      if (temDadosDigitados) {
+        gravarRascunho(
+          window.localStorage,
+          usuarioDoRascunho,
+          JSON.parse(rascunhoJson) as NovoLeadRascunhoDados,
+          currentStepIndex,
+        );
+      } else {
+        apagarRascunho(window.localStorage, usuarioDoRascunho);
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [rascunhoJson, currentStepIndex, usuarioDoRascunho, rascunhoLido, rascunhoOferecido, isSaving, temDadosDigitados]);
+
+  function continuarRascunho(rascunho: NovoLeadRascunho) {
+    const d = rascunho.dados;
+    const texto = (valor: unknown) => (typeof valor === "string" ? valor : "");
+    const lista = (valor: unknown) => (Array.isArray(valor) ? valor.filter((v): v is string => typeof v === "string") : []);
+    if (texto(d.solicitanteUserId)) setSolicitanteUserId(d.solicitanteUserId);
+    setDueDiligence(d.dueDiligence === "Sim" ? "Sim" : "Nao");
+    setPrazoDue(texto(d.prazoDue));
+    setHorarioDue(texto(d.horarioDue));
+    const empresasSalvas = (Array.isArray(d.empresas) ? d.empresas : []).map((item) => ({
+      razao_social: texto(item?.razao_social),
+      tipo_documento: item?.tipo_documento === "CPF" ? ("CPF" as const) : ("CNPJ" as const),
+      documento: texto(item?.documento),
+    }));
+    setEmpresas(empresasSalvas.length ? empresasSalvas : [{ ...EMPTY_COMPANY }]);
+    setAreasAnalise(lista(d.areasAnalise));
+    setAreasAnaliseEditadas(d.areasAnaliseEditadas === true);
+    setAditivoClientId(texto(d.aditivoClientId));
+    setLocalReuniao(texto(d.localReuniao));
+    setDataReuniao(texto(d.dataReuniao));
+    setHorarioReuniao(texto(d.horarioReuniao));
+    setTipoLead(
+      (leadTypes as readonly string[]).includes(d.tipoLead) ? (d.tipoLead as (typeof leadTypes)[number]) : "Indicacao",
+    );
+    setTipoIndicacao(texto(d.tipoIndicacao));
+    setPlataforma(texto(d.plataforma));
+    setAreasCrossSelling(lista(d.areasCrossSelling));
+    setDecisor(texto(d.decisor));
+    setDecisorTelefone(texto(d.decisorTelefone));
+    setDecisorEmail(texto(d.decisorEmail));
+    setNomeIndicacaoMode(
+      d.nomeIndicacaoMode === "new" || d.nomeIndicacaoMode === "colaborador" ? d.nomeIndicacaoMode : "existing",
+    );
+    setNomeIndicacaoExisting(texto(d.nomeIndicacaoExisting));
+    setNomeIndicacaoNew(texto(d.nomeIndicacaoNew));
+    setNomeIndicacaoColaboradorId(texto(d.nomeIndicacaoColaboradorId));
+    setRelacaoContrato(d.relacaoContrato === "novo" || d.relacaoContrato === "aditivo" ? d.relacaoContrato : null);
+    setContratoBaseId(texto(d.contratoBaseId));
+    setCurrentStepIndex(Math.max(0, Math.min(Math.trunc(rascunho.passo) || 0, WIZARD_STEPS.length - 1)));
+    setValidatedStep(null);
+    setRascunhoOferecido(null);
+  }
+
+  function descartarRascunhoOferecido() {
+    if (usuarioDoRascunho) apagarRascunho(window.localStorage, usuarioDoRascunho);
+    setRascunhoOferecido(null);
+  }
 
   function requestClose() {
     // Com uma confirmação aberta, o Esc é dela (fecha só a confirmação).
@@ -1409,6 +1526,7 @@ export function NewDemandForm({ onSuccess, onRequestClose }: NewDemandFormProps)
       }
 
       setSuccess("Novo lead cadastrado com sucesso.");
+      if (usuarioDoRascunho) apagarRascunho(window.localStorage, usuarioDoRascunho);
       resetForm();
       finishSaving();
       onSuccess?.({
@@ -1482,6 +1600,37 @@ export function NewDemandForm({ onSuccess, onRequestClose }: NewDemandFormProps)
       <div className="crm-scrollbar min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1040px] px-4 py-5 sm:px-6">
           <div ref={feedbackRef} className="mb-5 space-y-3 scroll-mt-4 empty:hidden">
+            {rascunhoOferecido ? (
+              <div
+                role="status"
+                className="flex flex-col gap-3 rounded-(--radius-v2-xl) border border-interactive-300 bg-interactive-50 px-4 py-3 sm:flex-row sm:items-center"
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-(--radius-v2-lg) bg-white text-interactive-700 ring-1 ring-interactive-200">
+                    <History className="size-4.5" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-interactive-800">
+                      Você tem um cadastro não terminado{" "}
+                      <span className="font-normal text-text-secondary-v2">
+                        · guardado {tempoRelativoBr(rascunhoOferecido.salvoEm)}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 truncate text-sm text-text-secondary-v2" title={resumoDoRascunho(rascunhoOferecido.dados)}>
+                      {resumoDoRascunho(rascunhoOferecido.dados)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <Button type="button" variant="outline" size="sm" className="bg-white" onClick={descartarRascunhoOferecido}>
+                    Descartar
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => continuarRascunho(rascunhoOferecido)}>
+                    Continuar de onde parei
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             {error ? (
               <Alert variant="destructive">
                 <AlertTitle>Erro no cadastro</AlertTitle>
@@ -1771,6 +1920,7 @@ export function NewDemandForm({ onSuccess, onRequestClose }: NewDemandFormProps)
                               )
                             }
                             icon={AREA_ICONS[area] ?? Scale}
+                            leading={<PracticeAreaIconBadge area={area} size="sm" />}
                           >
                             {area}
                           </TagSelectable>
@@ -2093,6 +2243,8 @@ export function NewDemandForm({ onSuccess, onRequestClose }: NewDemandFormProps)
                       checked={checked}
                       onToggle={() => toggleArea(area)}
                       icon={Icon}
+                      // Ícone colorido da área (teste de usabilidade de 08/12/2026: aqui era cinza).
+                      leading={<PracticeAreaIconBadge area={area} size="sm" />}
                     >
                       {area}
                     </TagSelectable>
@@ -2368,18 +2520,15 @@ export function NewDemandForm({ onSuccess, onRequestClose }: NewDemandFormProps)
                 <ReviewSection icon={SearchCheck} title="Áreas de análise" onEdit={() => selectWizardStep("areas")}>
                   {areasAnalise.length ? (
                     <ul className="flex flex-wrap gap-1.5">
-                      {areasAnalise.map((area) => {
-                        const AreaIcon = AREA_ICONS[area as (typeof leadAreas)[number]] ?? Scale;
-                        return (
-                          <li
-                            key={area}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-interactive-100 bg-interactive-50 px-2.5 py-1 text-v2-caption font-medium text-interactive-700"
-                          >
-                            <AreaIcon className="size-3.5" aria-hidden />
-                            {area}
-                          </li>
-                        );
-                      })}
+                      {areasAnalise.map((area) => (
+                        <li
+                          key={area}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white py-1 pl-1 pr-2.5 text-v2-caption font-medium text-foreground"
+                        >
+                          <PracticeAreaIconBadge area={area} size="xs" />
+                          {area}
+                        </li>
+                      ))}
                     </ul>
                   ) : (
                     <p className="text-v2-body-sm text-warning-text">Nenhuma área selecionada</p>
@@ -2529,6 +2678,7 @@ export function NewDemandForm({ onSuccess, onRequestClose }: NewDemandFormProps)
               variant="destructive"
               onClick={() => {
                 setConfirmDiscardOpen(false);
+                if (usuarioDoRascunho) apagarRascunho(window.localStorage, usuarioDoRascunho);
                 onRequestClose?.();
               }}
             >

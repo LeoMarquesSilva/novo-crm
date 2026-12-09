@@ -35,16 +35,18 @@ const requirements = {
   transitionBlocker: null,
 };
 
-const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+const respostaPadrao = async (input: RequestInfo | URL) => {
   const url = String(input);
   if (url.includes("transition-requirements")) {
     return new Response(JSON.stringify(requirements), { status: 200 });
   }
   return new Response(JSON.stringify({ ok: false }), { status: 200 });
-});
+};
+const fetchMock = vi.fn(respostaPadrao);
 
 beforeEach(() => {
-  fetchMock.mockClear();
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(respostaPadrao);
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -128,4 +130,81 @@ test("Aguardando Cadastro → Cadastro de Novo Cliente abre o cadastro do client
 
   expect(await screen.findByText("modal do cadastro do cliente")).toBeInTheDocument();
   expect(screen.queryByText("Existe uma pendência")).not.toBeInTheDocument();
+});
+
+const semCampos = {
+  ok: true,
+  needsModal: false,
+  missingLinkProposta: false,
+  missingLinkContrato: false,
+  leadIntake: null,
+  leadIntakeBlockingReason: null,
+  empresasIntake: [],
+  customFields: [],
+  fieldValues: {},
+  warnings: [],
+  transitionBlocker: null,
+};
+
+test("Proposta Enviada: o botão pergunta pelo aceite e, sem campos, não mostra Recomeçar", async () => {
+  fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify(semCampos), { status: 200 }));
+  const user = userEvent.setup();
+  render(
+    <LeadDetailStageAdvance
+      leadId="lead-1"
+      currentStage="proposta_enviada"
+      hasDueDiligence={false}
+      canAdvance
+      linkProposta={null}
+      linkContrato={null}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Cliente aceitou a proposta" }));
+
+  expect(await screen.findByText("Todos os requisitos estão atendidos. Confirme para avançar.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Recomeçar" })).not.toBeInTheDocument();
+});
+
+test("depois de confirmar, o modal diz que está atualizando e fecha quando a etapa nova chega", async () => {
+  fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("transition-requirements")) return new Response(JSON.stringify(semCampos), { status: 200 });
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  });
+  const user = userEvent.setup();
+  const props = {
+    leadId: "lead-1",
+    hasDueDiligence: false,
+    canAdvance: true,
+    linkProposta: null,
+    linkContrato: null,
+  } as const;
+  const { rerender } = render(<LeadDetailStageAdvance {...props} currentStage="proposta_enviada" />);
+  await user.click(screen.getByRole("button", { name: "Cliente aceitou a proposta" }));
+  await user.click(await screen.findByRole("button", { name: "Confirmar etapa" }));
+
+  expect(await screen.findByText("Etapa alterada para Elaboração do Contrato")).toBeInTheDocument();
+  expect(screen.getByText("Atualizando a ficha…")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirmar etapa" })).not.toBeInTheDocument();
+
+  rerender(<LeadDetailStageAdvance {...props} currentStage="confeccao_contrato" />);
+  await waitFor(() => expect(screen.queryByText("Atualizando a ficha…")).not.toBeInTheDocument());
+});
+
+test("contrato por arquivo: em Elaboração do Contrato o cabeçalho aponta para a aba, sem avançar", () => {
+  render(
+    <LeadDetailStageAdvance
+      leadId="lead-1"
+      currentStage="confeccao_contrato"
+      hasDueDiligence={false}
+      canAdvance
+      linkProposta={null}
+      linkContrato={null}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: /^Avançar para / })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Ver o que falta no contrato" })).toHaveAttribute(
+    "href",
+    "/crm/leads/lead-1?tab=contract#contrato-proximo-passo",
+  );
 });

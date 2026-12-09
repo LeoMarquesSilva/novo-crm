@@ -1,5 +1,6 @@
 "use client";
 
+import { Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { OPPORTUNITY_STAGE_LABELS } from "@/lib/crm/stage-labels";
 import { getDwellTrafficStatus, type DwellTrafficStatus } from "@/lib/crm/stage-dwell-traffic";
@@ -53,19 +54,26 @@ function dwellPrimaryLine(item: Oportunidade): string {
   return `${d} dias sem atualização nesta etapa.`;
 }
 
-/** Texto mínimo ao lado do ponto: só o tempo (ex.: 6d, 0, —). */
+/** Relógio na cor do semáforo: diz que o número é tempo (antes era um ponto e "0", sem explicação). */
+const CLOCK_COLOR: Record<DwellTrafficStatus, string> = {
+  ok: "text-success-text",
+  warning: "text-warning-text",
+  critical: "text-danger-text",
+  unknown: "text-neutral-400",
+};
+
+/** Texto mínimo ao lado do relógio: só o tempo (ex.: 6d, hoje, —). */
 function daysCompactToken(item: Oportunidade): string {
   const d = item.diasNaEtapa;
   if (d === null || d === undefined) return "—";
-  if (d === 0) return "0";
+  if (d === 0) return "hoje";
   if (d === 1) return "1d";
   return `${d}d`;
 }
 
 function shortAriaSummary(item: Oportunidade, status: DwellTrafficStatus): string {
-  const token = daysCompactToken(item);
   const copy = STATUS_COPY[status];
-  return `Dias na etapa ${token}: ${copy.badge}, ${copy.headline}.`;
+  return `${dwellPrimaryLine(item)} ${copy.badge}: ${copy.headline}.`;
 }
 
 function DwellStageTooltipBody({ item }: { item: Oportunidade }) {
@@ -127,12 +135,9 @@ export function DaysInStagePanel({ item, className, compact }: DaysInStagePanelP
           aria-label={aria}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <span
-            className={cn(
-              "shrink-0 rounded-full",
-              compact ? "size-2" : "size-2.5",
-              DOT_SOLID[status],
-            )}
+          <Clock
+            className={cn("shrink-0", compact ? "size-3" : "size-3.5", CLOCK_COLOR[status])}
+            strokeWidth={2.25}
             aria-hidden
           />
           <span

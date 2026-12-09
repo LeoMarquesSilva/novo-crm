@@ -22,12 +22,16 @@ import {
 import type { Oportunidade } from "@/modules/crm/domain/entities";
 import { formatDateTimeBr, formatDateYmdBr, saoPauloDateYmd } from "@/lib/format-datetime";
 import { cn } from "@/lib/utils";
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 import {
   KanbanAreaRow,
   KanbanPanelInfoRow,
   KanbanPanelShell,
   type KanbanPanelTone,
 } from "@/components/crm/pipeline-kanban-panel-shell";
+
+/** Proposta e contrato por arquivo (montadores inativos, 03/12/2026). */
+const PROPOSTA_POR_ARQUIVO = isDocumentUploadMode();
 
 /** Hoje no horário de Brasília (não no fuso do computador). */
 function isTodayYmd(ymd: string): boolean {
@@ -56,12 +60,23 @@ type MeetingKanbanPanelProps = {
   item: Pick<Oportunidade, "localReuniao" | "dataReuniao" | "horarioReuniao">;
 };
 
+/** "A definir" é o que o Novo lead grava quando ainda não há local: conta como vazio. */
+const LOCAL_A_DEFINIR = /^a definir$/i;
+
 export function MeetingKanbanPanel({ item }: MeetingKanbanPanelProps) {
-  const local = item.localReuniao?.trim() || "";
+  const localBruto = item.localReuniao?.trim() || "";
+  const local = LOCAL_A_DEFINIR.test(localBruto) ? "" : localBruto;
   const dataRaw = item.dataReuniao?.trim() || "";
   const horario = item.horarioReuniao?.trim() || "";
   const hasSchedule = Boolean(dataRaw || horario || local);
   const online = local ? isOnlineMeeting(local) : false;
+  // Teste de usabilidade (08/12/2026): três caixas com "A definir" diziam pouco. Agora aparece só o que
+  // foi marcado e uma linha com o que falta.
+  const faltando = [!local ? "local" : null, !dataRaw ? "data" : null, !horario ? "horário" : null].filter(
+    (parte): parte is string => Boolean(parte),
+  );
+  const faltaTexto =
+    faltando.length > 1 ? `${faltando.slice(0, -1).join(", ")} e ${faltando.at(-1)}` : (faltando[0] ?? "");
 
   const dateBadge =
     dataRaw && isTodayYmd(dataRaw) ? (
@@ -78,29 +93,28 @@ export function MeetingKanbanPanel({ item }: MeetingKanbanPanelProps) {
       subtitle={meetingSubtitle(dataRaw || null)}
       badge={dateBadge}
     >
-      <div className="space-y-1.5 px-2 py-2">
-        <KanbanPanelInfoRow
-          icon={<MapPin className="h-3.5 w-3.5" />}
-          label="Local"
-          value={local || "A definir"}
-          muted={!local}
-        />
-        <KanbanPanelInfoRow
-          icon={<Calendar className="h-3.5 w-3.5" />}
-          label="Data"
-          value={dataRaw ? formatDateYmdBr(dataRaw) : "A definir"}
-          muted={!dataRaw}
-        />
-        <KanbanPanelInfoRow
-          icon={<Clock className="h-3.5 w-3.5" />}
-          label="Horário"
-          value={horario || "A definir"}
-          muted={!horario}
-        />
-      </div>
-      {!hasSchedule ? (
+      {hasSchedule ? (
+        <div className="space-y-1.5 px-2 py-2">
+          {local ? (
+            <KanbanPanelInfoRow icon={<MapPin className="h-3.5 w-3.5" />} label="Local" value={local} />
+          ) : null}
+          {dataRaw ? (
+            <KanbanPanelInfoRow
+              icon={<Calendar className="h-3.5 w-3.5" />}
+              label="Data"
+              value={formatDateYmdBr(dataRaw)}
+            />
+          ) : null}
+          {horario ? (
+            <KanbanPanelInfoRow icon={<Clock className="h-3.5 w-3.5" />} label="Horário" value={horario} />
+          ) : null}
+        </div>
+      ) : null}
+      {faltando.length > 0 ? (
         <div className="border-t border-border px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
-          Preencha local, data e horário na ficha do lead.
+          {hasSchedule
+            ? `Falta ${faltaTexto}: complete na ficha do lead.`
+            : "Marque local, data e horário na ficha do lead."}
         </div>
       ) : null}
     </KanbanPanelShell>
@@ -130,7 +144,7 @@ export function PropostaEscopoKanbanPanel({
       onPointerDown={(e) => e.stopPropagation()}
     >
       <FileText className="h-3 w-3 shrink-0" aria-hidden />
-      <span className="min-w-0 truncate">Abrir editor da proposta</span>
+      <span className="min-w-0 truncate">{PROPOSTA_POR_ARQUIVO ? "Anexar a proposta" : "Abrir editor da proposta"}</span>
     </Link>
   ) : pendente > 0 ? (
     <p className="text-xs font-medium text-muted-foreground">
@@ -238,7 +252,11 @@ export function ContractReviewKanbanPanel({
         tone="slate"
         icon={<PenLine className="h-3.5 w-3.5" />}
         title="Elaboração do contrato"
-        subtitle="Salve o contrato no builder com prazo de revisão Societário"
+        subtitle={
+          PROPOSTA_POR_ARQUIVO
+            ? "Confira os dados e mande o pedido à equipe de contratos"
+            : "Salve o contrato no builder com prazo de revisão Societário"
+        }
         className="border-dashed"
         footer={
           <Link
@@ -251,7 +269,7 @@ export function ContractReviewKanbanPanel({
             )}
           >
             <PenLine className="h-3 w-3 shrink-0" aria-hidden />
-            Elaborar contrato
+            {PROPOSTA_POR_ARQUIVO ? "Pedir o contrato" : "Elaborar contrato"}
           </Link>
         }
       />
@@ -263,28 +281,42 @@ export function ContractReviewKanbanPanel({
   const progressPct = reviewProgressPct(status);
   const badge =
     status === "concluido"
-      ? "Aprovada"
+      ? PROPOSTA_POR_ARQUIVO
+        ? "Pronto"
+        : "Aprovada"
       : status === "em_revisao"
-        ? "Em revisão"
+        ? PROPOSTA_POR_ARQUIVO
+          ? "Em elaboração"
+          : "Em revisão"
         : "Pendente";
 
   const title =
     status === "concluido" && isElaborado
       ? "Contrato elaborado"
       : status === "concluido"
-        ? "Revisão aprovada"
+        ? PROPOSTA_POR_ARQUIVO
+          ? "Contrato pronto"
+          : "Revisão aprovada"
         : isElaborado
-          ? "Contrato em revisão"
+          ? PROPOSTA_POR_ARQUIVO
+            ? "Nova versão em conferência"
+            : "Contrato em revisão"
           : "Elaboração do contrato";
 
   const subtitle =
     status === "concluido" && isElaborado
       ? "Pronto para envio à D4Sign"
       : status === "concluido"
-        ? "Societário aprovou — avance para contrato elaborado"
+        ? PROPOSTA_POR_ARQUIVO
+          ? "Equipe de contratos marcou como pronto"
+          : "Societário aprovou — avance para contrato elaborado"
         : status === "em_revisao"
-          ? "Societário analisando o documento"
-          : "Aguardando início da revisão Societário";
+          ? PROPOSTA_POR_ARQUIVO
+            ? "Equipe de contratos montando o Word"
+            : "Societário analisando o documento"
+          : PROPOSTA_POR_ARQUIVO
+            ? "Aguardando a equipe de contratos anexar o Word"
+            : "Aguardando início da revisão Societário";
 
   const icon =
     status === "concluido" ? (
@@ -331,7 +363,7 @@ export function ContractReviewKanbanPanel({
           )}
         >
           <PenLine className="h-3 w-3 shrink-0" aria-hidden />
-          Abrir builder do contrato
+          {PROPOSTA_POR_ARQUIVO ? "Abrir o contrato" : "Abrir builder do contrato"}
         </Link>
       );
     }
@@ -352,14 +384,14 @@ export function ContractReviewKanbanPanel({
         {prazo ? (
           <KanbanPanelInfoRow
             icon={<Calendar className="h-3.5 w-3.5" />}
-            label="Prazo revisão"
+            label={PROPOSTA_POR_ARQUIVO ? "Prazo do contrato" : "Prazo revisão"}
             value={formatDateYmdBr(prazo)}
           />
         ) : null}
         {status === "concluido" && concluidoEm ? (
           <KanbanPanelInfoRow
             icon={<Check className="h-3.5 w-3.5" />}
-            label="Aprovado em"
+            label={PROPOSTA_POR_ARQUIVO ? "Pronto em" : "Aprovado em"}
             value={formatDateTimeBr(concluidoEm)}
           />
         ) : null}
@@ -367,7 +399,7 @@ export function ContractReviewKanbanPanel({
           <KanbanPanelInfoRow
             icon={<Clock className="h-3.5 w-3.5" />}
             label="Status"
-            value="Aguardando Societário iniciar"
+            value={PROPOSTA_POR_ARQUIVO ? "Aguardando a equipe de contratos" : "Aguardando Societário iniciar"}
             muted
           />
         ) : null}

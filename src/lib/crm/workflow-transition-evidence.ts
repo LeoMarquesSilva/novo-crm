@@ -1,4 +1,5 @@
 import { generatedDocumentObjectExists } from "@/lib/crm/generated-document-storage";
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 import { stageActionHref } from "@/lib/crm/stage-actions";
 import type { StageActionKind } from "@/modules/crm/domain/stage-transition-rules";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -148,8 +149,9 @@ export function buildWorkflowEvidenceBlocker(
   ) {
     return {
       code: "proposal_artifact_required",
-      message:
-        "Gere a proposta no editor do CRM antes de avançar para Proposta Enviada. O arquivo precisa estar salvo no Storage e vinculado a este lead.",
+      message: isDocumentUploadMode()
+        ? "Anexe o arquivo da proposta (Word ou PDF) na aba Proposta antes de avançar para Proposta Enviada."
+        : "Gere a proposta no editor do CRM antes de avançar para Proposta Enviada. O arquivo precisa estar salvo no Storage e vinculado a este lead.",
       actionHref: proposalHref,
     };
   }
@@ -161,8 +163,9 @@ export function buildWorkflowEvidenceBlocker(
   ) {
     return {
       code: "contract_artifact_required",
-      message:
-        "Gere o contrato no builder antes de avançar para Contrato Elaborado. O arquivo precisa estar salvo no Storage e vinculado a este lead.",
+      message: isDocumentUploadMode()
+        ? "A equipe de contratos precisa anexar o arquivo do contrato na aba Contrato antes de avançar para Contrato Elaborado."
+        : "Gere o contrato no builder antes de avançar para Contrato Elaborado. O arquivo precisa estar salvo no Storage e vinculado a este lead.",
       actionHref: contractHref,
     };
   }

@@ -37,6 +37,13 @@ export type PropostaEscopoDetalheEntry = {
   subtipoId: string;
   placeholders?: Record<string, string>;
   investimento?: PropostaInvestimentoEntry;
+  /**
+   * Escopo escrito pela área em texto livre (proposta por arquivo, dez/2026: sem tipo/subtipo
+   * do catálogo). Com texto e sem tipo, o bloco conta como preenchido.
+   */
+  textoLivre?: string;
+  /** Honorários/investimento da área em texto livre (proposta por arquivo). */
+  investimentoLivre?: string;
 };
 
 /** Área de atuação → um ou mais blocos de escopo + investimento. */

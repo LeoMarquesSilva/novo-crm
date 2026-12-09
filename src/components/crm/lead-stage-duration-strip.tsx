@@ -10,6 +10,8 @@ import type { OpportunityStage } from "@/modules/crm/domain/entities";
 type LeadStageDurationStripProps = {
   currentStage: OpportunityStage;
   timeline: LeadLifecycleTimeline;
+  /** Sem due diligence, as etapas da due não aparecem. */
+  hasDueDiligence?: boolean;
 };
 
 /**
@@ -18,8 +20,8 @@ type LeadStageDurationStripProps = {
  * está e quanto tempo passou em cada etapa, com um fio no topo de cada etapa (atual em azul,
  * visitadas em azul claro, futuras em cinza) em vez de blocos coloridos.
  */
-export function LeadStageDurationStrip({ currentStage, timeline }: LeadStageDurationStripProps) {
-  const items = buildLeadStageDurationItems(currentStage, timeline);
+export function LeadStageDurationStrip({ currentStage, timeline, hasDueDiligence = true }: LeadStageDurationStripProps) {
+  const items = buildLeadStageDurationItems(currentStage, timeline, hasDueDiligence);
   const scrollerRef = useRef<HTMLDivElement>(null);
 
   // Em telas estreitas a faixa rola na horizontal: começa mostrando a etapa atual, não a primeira.

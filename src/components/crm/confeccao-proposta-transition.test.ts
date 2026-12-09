@@ -118,3 +118,57 @@ describe("contratantes no avanço para a proposta", () => {
     expect(values.cp_qualificacao).not.toContain("ANDRE");
   });
 });
+
+describe("escopo livre no avanço para a proposta (proposta por arquivo)", () => {
+  it("com as áreas pré-marcadas e sem mexer nelas, grava o escopo com um bloco vazio por área", () => {
+    const values = withConfeccaoQualificacao({
+      customValues: { cp_areas_objeto: ["Cível", "Trabalhista"], cp_escopo_detalhe_json: "" },
+      empresasIntake: [],
+    });
+    const escopo = JSON.parse(String(values.cp_escopo_detalhe_json)) as Record<string, Array<{ tipoId: string }>>;
+    expect(Object.keys(escopo)).toEqual(["Cível", "Trabalhista"]);
+    expect(escopo["Cível"]).toHaveLength(1);
+    expect(escopo["Cível"]![0]!.tipoId).toBe("");
+  });
+
+  it("mantém o texto livre já escrito numa área", () => {
+    const values = withConfeccaoQualificacao({
+      customValues: {
+        cp_areas_objeto: ["Cível"],
+        cp_escopo_detalhe_json: JSON.stringify({ Cível: [{ id: "a", tipoId: "", subtipoId: "", textoLivre: "Cobrança" }] }),
+      },
+      empresasIntake: [],
+    });
+    const escopo = JSON.parse(String(values.cp_escopo_detalhe_json)) as Record<string, Array<{ textoLivre?: string }>>;
+    expect(escopo["Cível"]![0]!.textoLivre).toBe("Cobrança");
+  });
+});
+
+describe("Reunião → Elaboração da Proposta: só as áreas", () => {
+  const valores = {
+    cp_cliente_cep: "01001000",
+    cp_cliente_numero: "100",
+    cp_cliente_logradouro: "Praça da Sé",
+    cp_areas_objeto: ["Cível", "Trabalhista"],
+    cp_prazo_entrega: "2026-12-15",
+    cp_escopo_detalhe_json: "",
+  };
+  const empresas = [{ index: 0, razao_social: "EMPRESA FICTICIA LTDA", tipo_documento: "CNPJ", documento: "98.438.476/0001-03" }];
+
+  it("não pede tipo de escopo, nem com os montadores ligados", async () => {
+    const { vi } = await import("vitest");
+    const { validateReuniaoConfeccaoValues } = await import("./confeccao-proposta-transition");
+    for (const modo of ["", "1"]) {
+      vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", modo);
+      expect(validateReuniaoConfeccaoValues({ customValues: valores, empresasIntake: empresas as never })).toBeNull();
+    }
+    vi.unstubAllEnvs();
+  });
+
+  it("sem área marcada pede uma área da proposta", async () => {
+    const { validateReuniaoConfeccaoValues } = await import("./confeccao-proposta-transition");
+    expect(
+      validateReuniaoConfeccaoValues({ customValues: { ...valores, cp_areas_objeto: [] }, empresasIntake: empresas as never }),
+    ).toBe("Selecione pelo menos uma área da proposta.");
+  });
+});

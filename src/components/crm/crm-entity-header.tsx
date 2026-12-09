@@ -5,6 +5,10 @@ import { cn } from "@/lib/utils";
 export type CrmEntityHeaderContextItem = {
   label?: string;
   value: ReactNode;
+  /** Ícone à esquerda da etiqueta (lucide, logo, ícone da área…). */
+  icon?: ReactNode;
+  /** Dica ao passar o mouse (ex.: a data exata de "há 5 dias"). */
+  title?: string;
 };
 
 type CrmEntityHeaderProps = {
@@ -65,13 +69,18 @@ export function CrmEntityHeader({
       </div>
 
       {context.length > 0 ? (
-        // Linha única de contexto (12/11/2026): rótulo em texto comum, sem caixa alta, e valor em
-        // seguida. É o único lugar da ficha com origem e datas do registro.
-        <dl className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm">
+        // Contexto do registro em etiquetas (08/12/2026): ícone, rótulo discreto e valor, cada uma
+        // numa pílula — dá para bater o olho e achar origem, funil, áreas e datas.
+        <dl className="mt-3 flex flex-wrap items-center gap-2">
           {context.map((item, index) => (
-            <div key={`${item.label ?? "ctx"}-${index}`} className="inline-flex min-w-0 items-center gap-1.5">
-              {item.label ? <dt className="text-muted-foreground">{item.label}</dt> : null}
-              <dd className="min-w-0 truncate font-medium text-foreground tabular-nums">{item.value}</dd>
+            <div
+              key={`${item.label ?? "ctx"}-${index}`}
+              title={item.title}
+              className="inline-flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-(--radius-v2-full) border border-border bg-white pl-2 pr-3 text-xs"
+            >
+              {item.icon ? <span className="inline-flex shrink-0 items-center text-muted-foreground [&_svg]:size-3.5">{item.icon}</span> : null}
+              {item.label ? <dt className="shrink-0 text-muted-foreground">{item.label}</dt> : null}
+              <dd className="inline-flex min-w-0 items-center gap-1 truncate font-semibold text-foreground tabular-nums">{item.value}</dd>
             </div>
           ))}
         </dl>

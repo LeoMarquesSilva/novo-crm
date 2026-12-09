@@ -5,6 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   CheckCircle2,
   Clock3,
+  FileUp,
   GitBranch,
   History,
   ListChecks,
@@ -62,6 +63,9 @@ const ACTIVITY_KIND_META: Record<
   rd_migrado: { icon: GitBranch, tone: "bg-violet-bg text-violet-text", label: "Migração RD" },
   rd_migracao_concluida: { icon: CheckCircle2, tone: "bg-success-bg text-success-text", label: "Migração RD" },
   whatsapp_enviado: { icon: MessageCircle, tone: "bg-success-bg text-success-text", label: "WhatsApp" },
+  proposta_arquivo_enviado: { icon: FileUp, tone: "bg-info-bg text-info-text", label: "Proposta" },
+  contrato_pedido_enviado: { icon: Send, tone: "bg-info-bg text-info-text", label: "Contrato" },
+  contrato_arquivo_enviado: { icon: FileUp, tone: "bg-info-bg text-info-text", label: "Contrato" },
 };
 
 export function LeadLifecycleTimelinePanel({ timeline }: LeadLifecycleTimelinePanelProps) {

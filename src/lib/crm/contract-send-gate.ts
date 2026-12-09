@@ -1,4 +1,5 @@
 /** Gate de envio D4Sign — exige revisão Societário e Contratos concluída. */
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 
 export type ContractReviewTaskStatus = "pendente" | "em_revisao" | "concluido";
 
@@ -17,14 +18,21 @@ export function isContractReviewApproved(
 export function getContractSendBlockReason(
   reviewTask: ContractReviewTaskLike,
 ): string | null {
+  const porArquivo = isDocumentUploadMode();
   if (!reviewTask) {
-    return "Salve o contrato com prazo de revisão no builder — a área Societário e Contratos precisa revisar antes do envio.";
+    return porArquivo
+      ? "Envie o pedido do contrato à equipe de contratos — ela anexa o contrato antes do envio."
+      : "Salve o contrato com prazo de revisão no builder — a área Societário e Contratos precisa revisar antes do envio.";
   }
   if (reviewTask.status === "pendente") {
-    return "Aguardando a área Societário e Contratos iniciar a revisão do contrato.";
+    return porArquivo
+      ? "Aguardando a equipe de contratos montar e anexar o contrato."
+      : "Aguardando a área Societário e Contratos iniciar a revisão do contrato.";
   }
   if (reviewTask.status === "em_revisao") {
-    return "Revisão em andamento — aguarde o ok (conclusão) da área Societário e Contratos.";
+    return porArquivo
+      ? "A equipe de contratos está montando o contrato — aguarde a conclusão."
+      : "Revisão em andamento — aguarde o ok (conclusão) da área Societário e Contratos.";
   }
   return null;
 }

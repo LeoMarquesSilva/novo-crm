@@ -33,9 +33,11 @@ type Props = {
   solicitacoes: EscopoSolicitacaoResumo[];
   viewer: Viewer | null;
   className?: string;
+  /** Escopo em texto livre (proposta por arquivo): textos sem tipo/subtipo do catálogo. */
+  modoLivre?: boolean;
 };
 
-export function PropostaEscopoAreaCoordenacao({ leadId, solicitacoes, viewer, className }: Props) {
+export function PropostaEscopoAreaCoordenacao({ leadId, solicitacoes, viewer, className, modoLivre = false }: Props) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -161,7 +163,9 @@ export function PropostaEscopoAreaCoordenacao({ leadId, solicitacoes, viewer, cl
             <p className="text-xs text-muted-foreground">
               {myComplete
                 ? "O escopo desta área está completo."
-                : "Complete tipo, subtipo e campos obrigatórios do escopo na sua área."}
+                : modoLivre
+                  ? "Escreva o escopo da sua área e clique em Salvar área."
+                  : "Complete tipo, subtipo e campos obrigatórios do escopo na sua área."}
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">
@@ -245,8 +249,17 @@ export function PropostaEscopoAreaCoordenacao({ leadId, solicitacoes, viewer, cl
           <div className="max-w-sm rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-snug text-warning-text">
             <p className="font-medium text-warning-text">Para desbloquear &quot;Notificar outras áreas&quot;</p>
             <p className="mt-1 text-warning-text">
-              Preencha tipo, subtipo e todos os campos obrigatórios da <strong>sua</strong> área e clique em{" "}
-              <strong>Salvar esta área</strong> nessa área. O ícone verde na sua área só aparece depois do servidor marcar
+              {modoLivre ? (
+                <>
+                  Escreva o escopo da <strong>sua</strong> área e clique em <strong>Salvar área</strong>.
+                </>
+              ) : (
+                <>
+                  Preencha tipo, subtipo e todos os campos obrigatórios da <strong>sua</strong> área e clique em{" "}
+                  <strong>Salvar esta área</strong> nessa área.
+                </>
+              )}{" "}
+              O ícone verde na sua área só aparece depois do servidor marcar
               o escopo como concluído (atualize a página se ela não atualizar sozinha).
             </p>
           </div>

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { POST as previewProposal } from "@/app/api/crm/leads/[id]/document/preview/route";
 import { POST as generateProposal } from "@/app/api/crm/leads/[id]/document/generate-docx/route";
@@ -107,6 +107,11 @@ function request(body: Record<string, unknown>) {
 }
 const context = () => ({ params: Promise.resolve({ id: leadId }) });
 
+// Estes testes cobrem o editor da proposta (montador ativo). Com a proposta por arquivo
+// (padrão desde 03/12/2026) as rotas de gerar respondem 409 — ver o último teste.
+beforeEach(() => vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", "1"));
+afterEach(() => vi.unstubAllEnvs());
+
 beforeEach(() => {
   vi.resetAllMocks();
   uploadGeneratedDocument.mockResolvedValue({ error: null });
@@ -124,6 +129,16 @@ beforeEach(() => {
 });
 
 describe("proposal document route and engine flow", () => {
+  it("com a proposta por arquivo (montador inativo) não gera Word nem PDF", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", "");
+    const word = await generateProposal(request({ templateId, generatedAt, responsavel: "Ana" }), context());
+    const pdf = await generatePdf(request({ templateId, generatedAt, responsavel: "Ana" }), context());
+    expect(word.status).toBe(409);
+    expect(pdf.status).toBe(409);
+    expect(renderCanonicalProposalDocx).not.toHaveBeenCalled();
+    expect(mutations).not.toHaveBeenCalled();
+  });
+
   it("baixa a prévia com pendências, encaminha o draft ao snapshot e não persiste nada", async () => {
     vi.mocked(buildPropostaDocumentSnapshot).mockResolvedValue(snapshot(["Cidade"]));
     const draftValues = { cp_cliente_cidade: "Porto Alegre", cp_escopo_detalhe_json: "{}" };

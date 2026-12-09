@@ -11,6 +11,7 @@ import {
   syncPropostaEscopoSolicitacoesForOportunidade,
 } from "@/lib/crm/proposta-escopo-solicitacoes";
 import { recordLeadActivityEvent } from "@/lib/crm/record-lead-activity";
+import { prazoDoPedidoDeEscopo } from "@/lib/crm/prazo-pedido-escopo";
 import { isEmailValido, isTelefoneBrValido } from "@/lib/crm/nome-pessoa";
 import { maskPhoneBr } from "@/lib/crm/br-document-mask";
 import { labelForRdFieldKey } from "@/lib/crm/lead-rd-field-labels";
@@ -245,6 +246,15 @@ async function patchPipelineFieldValue(
     await syncPropostaEscopoSolicitacoesForOportunidade(supabase, oportunidadeId, valueStr, {
       originado_por,
     });
+  }
+  // Data limite mudou: o prazo das áreas que ainda não preencheram o escopo acompanha (09/12/2026).
+  if (fieldCode === "cp_prazo_entrega") {
+    const { error: prazoErr } = await supabase
+      .from("proposta_escopo_solicitacao")
+      .update({ prazo_ate: prazoDoPedidoDeEscopo(valueStr), updated_at: new Date().toISOString() })
+      .eq("oportunidade_id", oportunidadeId)
+      .is("concluido_em", null);
+    if (prazoErr) console.error("proposta_escopo_solicitacao prazo", prazoErr.message);
   }
   if (fieldCode === "cp_escopo_detalhe_json") {
     const escopo = parseEscopoJson(valueStr);

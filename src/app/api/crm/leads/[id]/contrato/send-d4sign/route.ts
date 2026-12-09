@@ -31,6 +31,14 @@ import {
   listContratoPendingFields,
 } from "@/lib/crm/contrato-docx-data";
 import { persistGeneratedDocumentVersion } from "@/lib/crm/persist-generated-document-version";
+import { parsePedidoContratoGravado } from "@/lib/crm/contrato-arquivo/pedido";
+import {
+  downloadDocumentoArquivo,
+  findLatestDocumentoArquivo,
+  mergeDocumentoArquivoSnapshot,
+  resolveContratoAnexadoParaEnvio,
+} from "@/lib/crm/documento-arquivo-server";
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 import {
   buildContratoDocumentSnapshot,
   buildGeneratedContratoDocxFilePath,
@@ -128,10 +136,10 @@ async function loadSendContext(supabase: SupabaseAdmin, oportunidadeId: string, 
   const reviewTask = (
     await supabase
       .from("contract_review_tasks")
-      .select("status, prazo_revisao, concluido_em")
+      .select("status, prazo_revisao, concluido_em, document_version_id")
       .eq("oportunidade_id", oportunidadeId)
       .maybeSingle()
-  ).data as ContractReviewTaskLike;
+  ).data as (ContractReviewTaskLike & { document_version_id?: string | null }) | null;
 
   const template = templateId
     ? await loadDocumentTemplateById(supabase, templateId)
@@ -187,6 +195,7 @@ export async function GET(
     const pending: string[] = [];
     let focal = { name: null as string | null, email: null as string | null };
     let hasInstance = false;
+    const uploadMode = isDocumentUploadMode();
     if (template) {
       const { fieldByCode, empresasIntake } = await buildContratoDocumentSnapshot({
         supabase,
@@ -206,17 +215,38 @@ export async function GET(
         instanceRow?.data_json && typeof instanceRow.data_json === "object" && !Array.isArray(instanceRow.data_json)
           ? (instanceRow.data_json as Record<string, unknown>)
           : {};
-      const empresa = resolvePropostaEmpresaPrincipal({
-        empresasIntake,
-        cpPropostaEmpresasJson: fieldByCode.cp_proposta_empresas_json,
-      });
-      pending.push(
-        ...listContratoPendingFields(
-          fieldByCode,
-          empresa.razaoSocial ?? "",
-          readStoredEngine(dataJson).build?.data ?? null,
-        ).map((p) => p.label),
-      );
+      // Contrato por arquivo: vale o arquivo anexado (quem assina pelo cliente vem do pedido).
+      // Contrato gerado pelo montador antes da mudança segue as checagens antigas.
+      const anexado =
+        uploadMode && instanceRow
+          ? await resolveContratoAnexadoParaEnvio(supabase, {
+              instanceId: instanceRow.id,
+              reviewedVersionId: reviewTask?.document_version_id ?? null,
+            })
+          : null;
+      const gerado =
+        uploadMode && instanceRow && !anexado ? await findLatestDocumentoArquivo(supabase, instanceRow.id) : null;
+      if (anexado) {
+        const pedido = parsePedidoContratoGravado(dataJson);
+        focal = {
+          name: pedido?.signatarioNome || focal.name,
+          email: pedido?.signatarioEmail || focal.email,
+        };
+      } else if (uploadMode && !gerado) {
+        hasInstance = false;
+      } else {
+        const empresa = resolvePropostaEmpresaPrincipal({
+          empresasIntake,
+          cpPropostaEmpresasJson: fieldByCode.cp_proposta_empresas_json,
+        });
+        pending.push(
+          ...listContratoPendingFields(
+            fieldByCode,
+            empresa.razaoSocial ?? "",
+            readStoredEngine(dataJson).build?.data ?? null,
+          ).map((p) => p.label),
+        );
+      }
     }
 
     const [{ data: contacts }, { data: cliente }] = await Promise.all([
@@ -237,7 +267,9 @@ export async function GET(
         : !template
           ? "Modelo de contrato não encontrado."
           : !hasInstance
-            ? "Inicialize e salve o contrato no builder antes de enviá-lo para assinatura."
+            ? uploadMode
+              ? "Anexe o arquivo do contrato na aba Contrato antes de enviá-lo para assinatura."
+              : "Inicialize e salve o contrato no builder antes de enviá-lo para assinatura."
             : pending.length > 0
               ? `Preencha os campos pendentes: ${pending.join(", ")}.`
               : document?.finalized
@@ -406,9 +438,15 @@ export async function POST(
       .eq("oportunidade_id", oportunidadeId)
       .eq("template_id", template.id)
       .maybeSingle();
+    const uploadMode = isDocumentUploadMode();
     if (!instanceRow) {
       return NextResponse.json(
-        { ok: false, error: "Inicialize e salve o contrato no builder antes de enviá-lo para assinatura." },
+        {
+          ok: false,
+          error: uploadMode
+            ? "Anexe o arquivo do contrato na aba Contrato antes de enviá-lo para assinatura."
+            : "Inicialize e salve o contrato no builder antes de enviá-lo para assinatura.",
+        },
         { status: 422 },
       );
     }
@@ -417,7 +455,23 @@ export async function POST(
         ? (instanceRow.data_json as Record<string, unknown>)
         : {};
     const storedEngine = readStoredEngine(instanceDataJson);
-    const pending = listContratoPendingFields(fieldByCode, empresa.razaoSocial ?? "", storedEngine.build?.data ?? null);
+    // Contrato por arquivo: vai o arquivo anexado e conferido, sem os campos do montador. Contrato
+    // gerado pelo montador antes da mudança segue o envio antigo (com as posições de assinatura).
+    const uploadedFile = uploadMode
+      ? await resolveContratoAnexadoParaEnvio(supabase, {
+          instanceId: instanceRow.id,
+          reviewedVersionId: reviewTask?.document_version_id ?? null,
+        })
+      : null;
+    if (uploadMode && !uploadedFile && !(await findLatestDocumentoArquivo(supabase, instanceRow.id))) {
+      return NextResponse.json(
+        { ok: false, error: "Anexe o arquivo do contrato na aba Contrato antes de enviá-lo para assinatura." },
+        { status: 422 },
+      );
+    }
+    const pending = uploadedFile
+      ? []
+      : listContratoPendingFields(fieldByCode, empresa.razaoSocial ?? "", storedEngine.build?.data ?? null);
     if (pending.length > 0) {
       return NextResponse.json(
         {
@@ -473,30 +527,42 @@ export async function POST(
         instanceDataJson.clausulas_selecionadas as Array<{ title: string; content: string }>
       ).map((c) => ({ title: c.title, content: c.content }));
     }
-    if (pinsToApply.length === 0 && Array.isArray(instanceDataJson.pins_signatarios)) {
+    // Pins salvos no montador valem para a folha de assinaturas do Word gerado pelo CRM, não
+    // para um arquivo anexado (sem pins, a D4Sign assina na folha de manifesto).
+    if (!uploadedFile && pinsToApply.length === 0 && Array.isArray(instanceDataJson.pins_signatarios)) {
       pinsToApply = normalizeLegacySignaturePins(instanceDataJson.pins_signatarios as Array<z.infer<typeof pinSchema>>);
     }
 
-    // Gerar DOCX pela mesma fonte do preview e do "Gerar DOCX" (motor canônico).
-    const templateData = buildContratoDocxTemplateData({
-      empresasIntake,
-      cpPropostaEmpresasJson: fieldByCode.cp_proposta_empresas_json,
-      fieldByCode,
-      generatedAt,
-    });
-    const page = storedEngine.build
-      ? buildCanonicalContratoPage({ canonicalData: storedEngine.build.data, userExtras: clausulasAdicionais })
-      : buildContratoDocumentPagePreview(templateData, clausulasAdicionais);
-    const docxBuffer = await renderContratoDocx(page);
+    const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    let fileBytes: Uint8Array;
+    let fileMime = DOCX_MIME;
+    let nextVersion: number;
+    if (uploadedFile) {
+      // Contrato por arquivo: o arquivo anexado pela equipe de contratos vai como está.
+      fileBytes = await downloadDocumentoArquivo(supabase, uploadedFile.filePath);
+      if (uploadedFile.filePath.toLowerCase().endsWith(".pdf")) fileMime = "application/pdf";
+      nextVersion = uploadedFile.versionNumber;
+    } else {
+      // Gerar DOCX pela mesma fonte do preview e do "Gerar DOCX" (motor canônico).
+      const templateData = buildContratoDocxTemplateData({
+        empresasIntake,
+        cpPropostaEmpresasJson: fieldByCode.cp_proposta_empresas_json,
+        fieldByCode,
+        generatedAt,
+      });
+      const page = storedEngine.build
+        ? buildCanonicalContratoPage({ canonicalData: storedEngine.build.data, userExtras: clausulasAdicionais })
+        : buildContratoDocumentPagePreview(templateData, clausulasAdicionais);
+      fileBytes = new Uint8Array(await renderContratoDocx(page));
+      nextVersion = Number(instanceRow.current_version ?? 0) + 1;
+    }
 
     const d4Env = assertD4SignSendEnv();
     const connector = D4SignConnector.fromEnv(d4Env);
-    const blob = new Blob([new Uint8Array(docxBuffer)], {
-      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    });
+    const blob = new Blob([new Uint8Array(fileBytes)], { type: fileMime });
     const solicitanteNome = String(op.solicitante_nome ?? "contrato");
-    const nextVersion = Number(instanceRow.current_version ?? 0) + 1;
-    const filename = `Contrato-${sanitizeFilenamePart(solicitanteNome)}-v${nextVersion}-${formatPropostaFileStamp(generatedAt)}.docx`;
+    const fileExt = fileMime === "application/pdf" ? ".pdf" : ".docx";
+    const filename = `Contrato-${sanitizeFilenamePart(solicitanteNome)}-v${nextVersion}-${formatPropostaFileStamp(generatedAt)}${fileExt}`;
     const filePath = buildGeneratedContratoDocxFilePath({
       oportunidadeId,
       versionNumber: nextVersion,
@@ -536,16 +602,19 @@ export async function POST(
       sentToD4Sign: false,
       signers: finalSigners as unknown as Json,
     };
-    const storedVersion = await persistGeneratedDocumentVersion({
-      supabase,
-      instanceId: instanceRow.id,
-      versionNumber: nextVersion,
-      dataSnapshot: generatedSnapshot,
-      filePath,
-      bytes: new Uint8Array(docxBuffer),
-      contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      generatedBy: auth.profile.id,
-    });
+    // O arquivo anexado já é a versão; o Word gerado vira uma versão nova.
+    const storedVersion = uploadedFile
+      ? { versionId: uploadedFile.id }
+      : await persistGeneratedDocumentVersion({
+          supabase,
+          instanceId: instanceRow.id,
+          versionNumber: nextVersion,
+          dataSnapshot: generatedSnapshot,
+          filePath,
+          bytes: fileBytes,
+          contentType: DOCX_MIME,
+          generatedBy: auth.profile.id,
+        });
 
     const result = await connector.sendDocumentForSignature({
       safeUuid: d4Env.safeUuid,
@@ -641,11 +710,20 @@ export async function POST(
       });
     }
 
-    const { error: sentVersionError } = await supabase
-      .from("document_versions")
-      .update({ data_snapshot: { ...(generatedSnapshot as object), sentToD4Sign: true, d4signDocumentUuid: result.documentUuid } as Json })
-      .eq("id", storedVersion.versionId);
-    if (sentVersionError) logServerError("send-d4sign/version", sentVersionError);
+    if (uploadedFile) {
+      // Mantém os dados do arquivo anexado (nome, quem anexou, leitura da IA).
+      await mergeDocumentoArquivoSnapshot(supabase, uploadedFile.id, {
+        sentToD4Sign: true,
+        d4signDocumentUuid: result.documentUuid,
+        signers: finalSigners,
+      }).catch((error) => logServerError("send-d4sign/version", error));
+    } else {
+      const { error: sentVersionError } = await supabase
+        .from("document_versions")
+        .update({ data_snapshot: { ...(generatedSnapshot as object), sentToD4Sign: true, d4signDocumentUuid: result.documentUuid } as Json })
+        .eq("id", storedVersion.versionId);
+      if (sentVersionError) logServerError("send-d4sign/version", sentVersionError);
+    }
 
     const { error: sentInstanceError } = await supabase
       .from("document_instances")

@@ -15,7 +15,12 @@ export function summarizeImportedComponents(extraction: ContractImportExtraction
       return `${kind}: ${component.percentageBasisPoints / 100}%`;
     }
     if (component.amountCents != null) {
-      return `${kind}: ${centsToMaskedBrl(String(component.amountCents))}`;
+      const total = `${kind}: ${centsToMaskedBrl(String(component.amountCents))}`;
+      const parcelas = component.installmentCount ?? 0;
+      if (parcelas > 1 && component.installmentAmountCents != null) {
+        return `${total} em ${parcelas} parcelas de ${centsToMaskedBrl(String(component.installmentAmountCents))}`;
+      }
+      return total;
     }
     return component.description || kind;
   });
@@ -26,7 +31,9 @@ export function summarizeImportedAreas(extraction: ContractImportExtraction): st
   return extraction.areas
     .map((area) => {
       const extras = [
-        area.includedProcesses != null ? `${area.includedProcesses} pastas` : null,
+        area.includedProcesses != null
+          ? `${area.includedProcesses} ${area.includedProcesses === 1 ? "pasta" : "pastas"}`
+          : null,
         area.includedHours != null ? `${area.includedHours}h` : null,
       ].filter(Boolean);
       return extras.length ? `${area.areaKey} (${extras.join(", ")})` : area.areaKey;

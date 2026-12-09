@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowRight, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { AlertCircle, ArrowRight, CheckCircle2, FileSignature, Loader2, ThumbsUp } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
 
 import {
   buildTransitionFieldPayload,
@@ -43,6 +43,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TimeInputBr } from "@/components/ui/time-input-br";
 import { listBlockingCustomFields } from "@/lib/crm/compute-transition-requirements";
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 import { getNextLeadStage } from "@/lib/crm/lead-stage-duration-strip";
 import { pipelineCodeForStage } from "@/lib/crm/pipeline-board-config";
 import { STAGE_ACTION_LABELS } from "@/lib/crm/stage-actions";
@@ -73,6 +74,8 @@ type TransitionRequirements = {
   missingLinkContrato: boolean;
   linkProposta: string;
   linkContrato: string;
+  /** Reunião → Elaboração da Proposta: quem recebe o aviso de escopo em cada área. */
+  gestoresPorArea?: Record<string, { nome: string; avatarUrl: string | null }>;
 };
 
 type TransitionBlocker = {
@@ -104,11 +107,14 @@ export function LeadDetailStageAdvance({
   linkContrato,
   leadName,
   className,
+  variant = "cabecalho",
 }: {
   leadId: string;
   leadName?: string | null;
   /** Classes do botão (ex.: ordem dentro das ações do cabeçalho). */
   className?: string;
+  /** `faixa`: o botão dentro da faixa "Próximo passo" de uma aba (sempre o avanço de verdade). */
+  variant?: "cabecalho" | "faixa";
   currentStage: OpportunityStage;
   hasDueDiligence: boolean;
   canAdvance: boolean;
@@ -128,6 +134,28 @@ export function LeadDetailStageAdvance({
   const [error, setError] = useState<string | null>(null);
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
   const [onboardingStep, setOnboardingStep] = useState<OnboardingDialogStep | null>(null);
+  // Depois de confirmar, a ficha leva alguns segundos para recarregar: o modal fica aberto dizendo
+  // isso e fecha quando a etapa nova chega (teste de usabilidade de 08/12/2026: parecia travado).
+  const [avancou, setAvancou] = useState<{ de: OpportunityStage; para: OpportunityStage } | null>(null);
+  const [refreshing, startRefresh] = useTransition();
+
+  useEffect(() => {
+    if (!avancou) return;
+    const fechar = () => {
+      setOpen(false);
+      setRequirements(null);
+      setAvancou(null);
+    };
+    if (currentStage !== avancou.de) {
+      fechar();
+      return;
+    }
+    if (!refreshing) {
+      // A recarga terminou e a etapa não veio (ex.: outra regra mexeu no lead): fecha mesmo assim.
+      const timer = window.setTimeout(fechar, 1500);
+      return () => window.clearTimeout(timer);
+    }
+  }, [avancou, currentStage, refreshing]);
 
   const requestAdvance = async (
     targetStage: OpportunityStage,
@@ -184,6 +212,7 @@ export function LeadDetailStageAdvance({
         fieldValues?: Record<string, FieldValue>;
         warnings?: string[];
         transitionBlocker?: TransitionBlocker | null;
+        gestoresPorArea?: Record<string, { nome: string; avatarUrl: string | null }>;
       };
       if (!response.ok || payload.ok === false) {
         throw new Error(payload.error ?? "Não foi possível validar a próxima etapa.");
@@ -242,6 +271,7 @@ export function LeadDetailStageAdvance({
         missingLinkContrato: Boolean(payload.missingLinkContrato),
         linkProposta: linkProposta ?? "",
         linkContrato: linkContrato ?? "",
+        gestoresPorArea: payload.gestoresPorArea,
       });
     } catch (requestError) {
       setError(
@@ -378,9 +408,8 @@ export function LeadDetailStageAdvance({
         );
       }
 
-      setOpen(false);
-      setRequirements(null);
-      router.refresh();
+      setAvancou({ de: requirements.fromStage, para: requirements.nextStage });
+      startRefresh(() => router.refresh());
     } catch (submitError) {
       setError(
         submitError instanceof Error
@@ -393,15 +422,49 @@ export function LeadDetailStageAdvance({
   };
 
   // Contrato Elaborado → Enviado acontece pelo envio para assinatura: o botão diz isso.
+  // Proposta Enviada → Elaboração do Contrato só faz sentido com o aceite do cliente: o botão pergunta
+  // isso (a recusa é "Marcar como perdido", ao lado).
   const advanceLabel = nextStage
     ? currentStage === "contrato_elaborado"
       ? STAGE_ACTION_LABELS.open_send_dialog
-      : `Avançar para ${OPPORTUNITY_STAGE_LABELS[nextStage]}`
+      : currentStage === "proposta_enviada"
+        ? "Cliente aceitou a proposta"
+        : `Avançar para ${OPPORTUNITY_STAGE_LABELS[nextStage]}`
     : null;
+
+  // Contrato por arquivo: em Elaboração do Contrato quem leva o lead adiante é o "Marcar como pronto"
+  // da aba Contrato. Um "Avançar" primário aqui competia com a faixa da aba e chamava antes da hora.
+  const contratoPelaAba =
+    variant === "cabecalho" && nextStage !== null && currentStage === "confeccao_contrato" && isDocumentUploadMode();
+
+  const temCamposParaPreencher = Boolean(
+    requirements &&
+      (requirements.leadIntakeNeeded ||
+        requirements.missingLinkProposta ||
+        requirements.missingLinkContrato ||
+        requirements.reuniaoConfeccao ||
+        visibleCustomFields.length > 0),
+  );
 
   return (
     <>
-      {nextStage && advanceLabel ? (
+      {contratoPelaAba ? (
+        <Link
+          href={`/crm/leads/${encodeURIComponent(leadId)}?tab=contract#contrato-proximo-passo`}
+          scroll={false}
+          className={cn(buttonVariants({ variant: "outline", size: "control" }), "gap-2", className)}
+          onClick={() =>
+            window.requestAnimationFrame(() =>
+              document
+                .getElementById("contrato-proximo-passo")
+                ?.scrollIntoView({ behavior: "smooth", block: "center" }),
+            )
+          }
+        >
+          <FileSignature className="size-4" aria-hidden />
+          Ver o que falta no contrato
+        </Link>
+      ) : nextStage && advanceLabel ? (
         <Button
           type="button"
           size="control"
@@ -412,6 +475,8 @@ export function LeadDetailStageAdvance({
         >
           {loading ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : currentStage === "proposta_enviada" ? (
+            <ThumbsUp className="size-4" aria-hidden />
           ) : (
             <ArrowRight className="size-4" aria-hidden />
           )}
@@ -464,16 +529,35 @@ export function LeadDetailStageAdvance({
           <DialogHeader>
             <DialogTitle>Avançar etapa</DialogTitle>
             <DialogDescription>
-              {nextStage
-                ? `Confirme a mudança de ${OPPORTUNITY_STAGE_LABELS[currentStage]} para ${OPPORTUNITY_STAGE_LABELS[nextStage]}. Fechar guarda o que você preencheu até avançar.`
-                : "Não há uma próxima etapa disponível."}
+              {avancou
+                ? `O lead passou de ${OPPORTUNITY_STAGE_LABELS[avancou.de]} para ${OPPORTUNITY_STAGE_LABELS[avancou.para]}.`
+                : nextStage
+                  ? `Confirme a mudança de ${OPPORTUNITY_STAGE_LABELS[currentStage]} para ${OPPORTUNITY_STAGE_LABELS[nextStage]}. Fechar guarda o que você preencheu até avançar.`
+                  : "Não há uma próxima etapa disponível."}
             </DialogDescription>
           </DialogHeader>
 
-          {loading ? (
-            <div className="flex items-center gap-3 rounded-(--radius-v2-xl) border border-border p-4 text-sm text-muted-foreground">
+          {avancou ? (
+            <div
+              role="status"
+              className="flex items-center gap-3 rounded-(--radius-v2-xl) border border-success-border bg-success-bg p-4 text-sm text-success-text"
+            >
+              <CheckCircle2 className="size-5 shrink-0" aria-hidden />
+              <div className="min-w-0">
+                <p className="font-semibold">Etapa alterada para {OPPORTUNITY_STAGE_LABELS[avancou.para]}</p>
+                <p className="mt-0.5 flex items-center gap-1.5 text-xs">
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                  Atualizando a ficha…
+                </p>
+              </div>
+            </div>
+          ) : loading ? (
+            <div
+              role="status"
+              className="flex items-center gap-3 rounded-(--radius-v2-xl) border border-border p-4 text-sm text-muted-foreground"
+            >
               <Loader2 className="size-4 animate-spin" aria-hidden />
-              Validando requisitos da etapa…
+              Conferindo o que a próxima etapa pede…
             </div>
           ) : blocker ? (
             <Alert variant="destructive">
@@ -591,6 +675,7 @@ export function LeadDetailStageAdvance({
                   empresasIntake={requirements.empresasIntake}
                   customValues={requirements.fieldValues}
                   disabled={submitting}
+                  gestoresPorArea={requirements.gestoresPorArea}
                   onFieldChange={updateFieldValue}
                 />
               ) : null}
@@ -638,7 +723,8 @@ export function LeadDetailStageAdvance({
                 {actionLabel(blocker.actionHref, blocker.actionKind)}
               </Link>
             ) : null}
-            {requirements && !blocker && !loading && nextStage ? (
+            {/* "Recomeçar" só quando há campos preenchidos para descartar. */}
+            {temCamposParaPreencher && !avancou && !blocker && !loading && nextStage ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -657,11 +743,12 @@ export function LeadDetailStageAdvance({
             >
               Fechar
             </Button>
-            {requirements && !blocker ? (
+            {requirements && !blocker && !avancou ? (
               <Button
                 type="button"
                 variant="cta"
                 disabled={loading || submitting}
+                aria-busy={submitting || undefined}
                 onClick={() => void submit()}
               >
                 {submitting ? (
@@ -669,7 +756,7 @@ export function LeadDetailStageAdvance({
                 ) : (
                   <ArrowRight className="size-4" aria-hidden />
                 )}
-                Confirmar etapa
+                {submitting ? "Avançando…" : "Confirmar etapa"}
               </Button>
             ) : null}
           </DialogFooter>

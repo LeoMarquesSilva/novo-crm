@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import { Building2, Loader2, MapPin, Search, Target } from "lucide-react";
-import { PROPOSTA_TIPOS_CATALOG, type PropostaAreaKey, type PropostaTiposCatalog } from "@/data/proposta-tipos-catalog";
 import {
   DynamicField,
   evaluateCondition,
@@ -22,7 +21,6 @@ import { PropostaOutrosContratantes } from "@/components/crm/proposta-outros-con
 import { maskCpfCnpj, maskDocument } from "@/lib/crm/br-document-mask";
 import { isValidCpfOrCnpj } from "@/lib/crm/rd-migration/documents";
 import { trocarPrincipal } from "@/lib/crm/proposta-contratantes";
-import { normalizePracticeAreaKey } from "@/lib/crm/area-keys-alignment";
 import { PROPOSAL_SCOPE_OPTIONS } from "@/lib/crm/proposta-scope-options";
 import {
   extractTiposByAreaFromEscopoJson,
@@ -69,6 +67,8 @@ interface ConfeccaoReuniaoModalSectionProps {
   customValues: Record<string, string | string[] | undefined>;
   onFieldChange: (fieldCode: string, value: string | string[]) => void;
   disabled: boolean;
+  /** Quem recebe o aviso de escopo em cada área (foto); sem a informação, nada aparece. */
+  gestoresPorArea?: Record<string, { nome: string; avatarUrl: string | null }>;
 }
 
 export function ConfeccaoReuniaoModalSection({
@@ -77,9 +77,13 @@ export function ConfeccaoReuniaoModalSection({
   customValues,
   onFieldChange,
   disabled,
+  gestoresPorArea,
 }: ConfeccaoReuniaoModalSectionProps) {
   const [cepLoading, setCepLoading] = useState(false);
   const [cepError, setCepError] = useState<string | null>(null);
+  // Rótulos ligados aos campos (leitor de tela e clique no rótulo): antes o endereço não tinha.
+  const enderecoId = useId();
+  const idEndereco = (campo: string) => `${enderecoId}-${campo}`;
 
   const patchField = useCallback(
     (fieldCode: string, value: string | string[]) => {
@@ -127,25 +131,6 @@ export function ConfeccaoReuniaoModalSection({
   const empresaPrincipalLabel =
     primaryStr && primaryStr !== "0" ? empresaSelectLabels[primaryStr] ?? "" : "";
 
-  const [scopeCatalog, setScopeCatalog] = useState<PropostaTiposCatalog>(PROPOSTA_TIPOS_CATALOG);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/crm/proposal-catalog")
-      .then((res) => res.json())
-      .then((json: { ok?: boolean; data?: { scope?: PropostaTiposCatalog } }) => {
-        if (!cancelled && json.ok && json.data?.scope) {
-          setScopeCatalog(json.data.scope);
-        }
-      })
-      .catch(() => {
-        /* fallback estático */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const areasSelected = useMemo(
     () => parseAreasValue(customValues.cp_areas_objeto),
     [customValues.cp_areas_objeto],
@@ -186,10 +171,6 @@ export function ConfeccaoReuniaoModalSection({
       if (!nextTipos[label]) nextTipos[label] = [];
     }
     syncAreasAndEscopo([...set], nextTipos);
-  };
-
-  const setTiposForArea = (area: string, tipoIds: string[]) => {
-    syncAreasAndEscopo(areasSelected, { ...tiposByArea, [area]: tipoIds });
   };
 
   const buscarCep = async () => {
@@ -388,12 +369,17 @@ export function ConfeccaoReuniaoModalSection({
       <SectionCard
         icon={MapPin}
         title="Endereço do cliente"
-        subtitle="Busque pelo CEP ou complete manualmente. Os dados alimentam a qualificação da proposta."
+        subtitle="Vai na qualificação do cliente na proposta e no contrato. CEP e número são obrigatórios: o CEP preenche rua, bairro, cidade e UF."
       >
         <div className="space-y-2">
-          <Label className="text-xs font-medium text-[#111827]">CEP do cliente</Label>
+          <Label htmlFor={idEndereco("cep")} className="text-xs font-medium text-[#111827]">
+            CEP do cliente *
+          </Label>
           <div className="flex flex-wrap gap-2">
             <Input
+              id={idEndereco("cep")}
+              required
+              aria-required
               value={formatCepDisplay(
                 typeof customValues.cp_cliente_cep === "string" ? customValues.cp_cliente_cep : "",
               )}
@@ -431,8 +417,9 @@ export function ConfeccaoReuniaoModalSection({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1 sm:col-span-2">
-            <Label className="text-xs font-medium text-[#111827]">Logradouro</Label>
+            <Label htmlFor={idEndereco("logradouro")} className="text-xs font-medium text-[#111827]">Logradouro</Label>
             <Input
+              id={idEndereco("logradouro")}
               value={typeof customValues.cp_cliente_logradouro === "string" ? customValues.cp_cliente_logradouro : ""}
               disabled={disabled}
               onChange={(e) => patchField("cp_cliente_logradouro", e.target.value)}
@@ -440,8 +427,11 @@ export function ConfeccaoReuniaoModalSection({
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs font-medium text-[#111827]">Número *</Label>
+            <Label htmlFor={idEndereco("numero")} className="text-xs font-medium text-[#111827]">Número *</Label>
             <Input
+              id={idEndereco("numero")}
+              required
+              aria-required
               value={typeof customValues.cp_cliente_numero === "string" ? customValues.cp_cliente_numero : ""}
               disabled={disabled}
               onChange={(e) => patchField("cp_cliente_numero", e.target.value)}
@@ -449,8 +439,9 @@ export function ConfeccaoReuniaoModalSection({
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs font-medium text-[#111827]">Complemento</Label>
+            <Label htmlFor={idEndereco("complemento")} className="text-xs font-medium text-[#111827]">Complemento</Label>
             <Input
+              id={idEndereco("complemento")}
               value={typeof customValues.cp_cliente_complemento === "string" ? customValues.cp_cliente_complemento : ""}
               disabled={disabled}
               onChange={(e) => patchField("cp_cliente_complemento", e.target.value)}
@@ -458,8 +449,9 @@ export function ConfeccaoReuniaoModalSection({
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs font-medium text-[#111827]">Bairro</Label>
+            <Label htmlFor={idEndereco("bairro")} className="text-xs font-medium text-[#111827]">Bairro</Label>
             <Input
+              id={idEndereco("bairro")}
               value={typeof customValues.cp_cliente_bairro === "string" ? customValues.cp_cliente_bairro : ""}
               disabled={disabled}
               onChange={(e) => patchField("cp_cliente_bairro", e.target.value)}
@@ -467,8 +459,10 @@ export function ConfeccaoReuniaoModalSection({
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs font-medium text-[#111827]">Cidade</Label>
+            <Label htmlFor={idEndereco("cidade")} className="text-xs font-medium text-[#111827]">Cidade</Label>
             <Input
+              id={idEndereco("cidade")}
+              autoComplete="address-level2"
               value={typeof customValues.cp_cliente_cidade === "string" ? customValues.cp_cliente_cidade : ""}
               disabled={disabled}
               onChange={(e) => patchField("cp_cliente_cidade", e.target.value)}
@@ -476,8 +470,10 @@ export function ConfeccaoReuniaoModalSection({
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs font-medium text-[#111827]">UF</Label>
+            <Label htmlFor={idEndereco("uf")} className="text-xs font-medium text-[#111827]">UF</Label>
             <Input
+              id={idEndereco("uf")}
+              autoComplete="address-level1"
               value={typeof customValues.cp_cliente_uf === "string" ? customValues.cp_cliente_uf : ""}
               disabled={disabled}
               onChange={(e) => patchField("cp_cliente_uf", e.target.value.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 2))}
@@ -490,45 +486,49 @@ export function ConfeccaoReuniaoModalSection({
 
       <SectionCard
         icon={Target}
-        title="Escopo e prazo"
-        subtitle="Marque as áreas, indique um ou mais tipos de escopo por área e a data limite de preenchimento."
+        title="Áreas e prazo"
+        subtitle="Marque as áreas que participam da proposta e a data limite para cada uma escrever a sua parte."
       >
+        {/* Só as áreas (09/12/2026, a pedido do usuário): sem os tipos de escopo do catálogo, em nenhum
+            modo. A área escreve o escopo e os honorários depois, na aba Proposta. */}
         <div className="space-y-2">
-          <Label className="text-xs font-medium text-[#111827]">Escopo da proposta *</Label>
+          <Label className="text-xs font-medium text-[#111827]">Áreas da proposta *</Label>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Para cada área marcada, marque os tipos de escopo esperados (múltipla escolha). Quem elaborar verá
-            um bloco por tipo na proposta.
+            O gestor de cada área marcada recebe o aviso e escreve o escopo e os honorários na aba Proposta.
           </p>
           <div className="space-y-3">
-            {PROPOSAL_SCOPE_OPTIONS.map((opt) => {
-              const selected = areasSelected.includes(opt);
-              const catalogArea = normalizePracticeAreaKey(opt) as PropostaAreaKey;
-              const tipos = scopeCatalog[catalogArea] ?? [];
-              const tipoIds = tiposByArea[opt] ?? [];
-              return (
-                <EscopoDirecionamentoAreaPicker
-                  key={opt}
-                  area={opt}
-                  selected={selected}
-                  tipos={tipos}
-                  tipoIds={tipoIds}
-                  disabled={disabled}
-                  onToggleArea={() => toggleArea(opt)}
-                  onTipoIdsChange={(next) => setTiposForArea(opt, next)}
-                />
-              );
-            })}
+            {PROPOSAL_SCOPE_OPTIONS.map((opt) => (
+              <EscopoDirecionamentoAreaPicker
+                key={opt}
+                area={opt}
+                selected={areasSelected.includes(opt)}
+                tipos={[]}
+                tipoIds={[]}
+                disabled={disabled}
+                semTipos
+                gestor={gestoresPorArea ? (gestoresPorArea[opt] ?? null) : undefined}
+                onToggleArea={() => toggleArea(opt)}
+                onTipoIdsChange={() => undefined}
+              />
+            ))}
           </div>
         </div>
 
         <div className="space-y-1.5">
-          <Label className="text-xs font-medium text-[#111827]">Data limite de preenchimento *</Label>
+          <Label htmlFor={idEndereco("prazo-escopo")} className="text-xs font-medium text-[#111827]">
+            Data limite de preenchimento *
+          </Label>
           <DateInputBr
+            id={idEndereco("prazo-escopo")}
             value={typeof customValues.cp_prazo_entrega === "string" ? customValues.cp_prazo_entrega : ""}
             onChange={(ymd) => patchField("cp_prazo_entrega", ymd)}
             disabled={disabled}
             className={newLeadModalFieldClass}
+            aria-describedby={idEndereco("prazo-escopo-dica")}
           />
+          <p id={idEndereco("prazo-escopo-dica")} className="text-xs text-muted-foreground">
+            É o prazo que cada área recebe no aviso para escrever o escopo (até as 23:59 desse dia).
+          </p>
         </div>
       </SectionCard>
     </div>

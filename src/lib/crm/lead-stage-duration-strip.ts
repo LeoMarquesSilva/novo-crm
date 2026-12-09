@@ -25,13 +25,21 @@ export function getNextLeadStage(
   return currentIndex >= 0 ? (journey[currentIndex + 1] ?? null) : null;
 }
 
+/**
+ * `hasDueDiligence = false`: as etapas da due (Levantamento, Compilação, Revisão, Due Finalizada)
+ * saem da faixa, porque o lead não passa por elas (teste de usabilidade de 08/12/2026). Uma etapa
+ * de due que o lead chegou a visitar (a due foi desligada depois) continua, com o tempo dela.
+ */
 export function buildLeadStageDurationItems(
   currentStage: OpportunityStage,
   timeline: LeadLifecycleTimeline,
+  hasDueDiligence = true,
 ): LeadStageDurationItem[] {
-  const columns = isPosVendaPipelineStage(currentStage)
-    ? POS_VENDA_PIPELINE_COLUMNS
-    : SALES_PIPELINE_COLUMNS;
+  const journey = new Set(getAllowedJourney(hasDueDiligence));
+  const visited = new Set(timeline.periods.map((period) => period.etapa));
+  const columns = (
+    isPosVendaPipelineStage(currentStage) ? POS_VENDA_PIPELINE_COLUMNS : SALES_PIPELINE_COLUMNS
+  ).filter((column) => journey.has(column.stage) || visited.has(column.stage) || column.stage === currentStage);
 
   const durationByStage = new Map<OpportunityStage, number>();
   const visitedStages = new Set<OpportunityStage>();

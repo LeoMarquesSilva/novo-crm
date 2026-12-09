@@ -17,6 +17,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { CONTRACT_REVIEW_AREA_ALIASES, evaluateLeadAction } from "@/lib/auth/crm-access-policy";
 import { forbiddenResponse, requireCrmActorApi, requireLeadActionApi } from "@/lib/auth/crm-actor";
+import { montadorInativoResponse } from "@/lib/crm/documentos-por-arquivo-server";
 import { requireAuthApi } from "@/lib/auth/server";
 import { buildAtomicTransitionRpcArgs } from "@/lib/crm/atomic-transition";
 import { recordLeadActivityEvent } from "@/lib/crm/record-lead-activity";
@@ -25,6 +26,7 @@ import { internalErrorResponse, logServerError } from "@/lib/http/api-errors";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { readStoredEngine } from "@/lib/crm/contract-engine/persist";
 import { loadDefaultContratoTemplate } from "@/lib/crm/proposta-document-data";
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 import { findLatestStoredGeneratedDocumentVersion } from "@/lib/crm/workflow-transition-evidence";
 
 const upsertSchema = z.object({
@@ -46,6 +48,9 @@ export async function POST(
   try {
     const auth = await requireLeadActionApi({ action: "contract.review.request" });
     if (!auth.ok) return auth.response;
+    // Proposta/contrato por arquivo: montador inativo.
+    const inativo = montadorInativoResponse();
+    if (inativo) return inativo;
 
     const parsed = upsertSchema.safeParse(await request.json().catch(() => ({})));
     if (!parsed.success) {
@@ -70,7 +75,8 @@ export async function POST(
     }
 
     const template = await loadDefaultContratoTemplate(supabase);
-    if (template) {
+    // Contrato por arquivo: a equipe monta o Word fora do CRM; o perfil do escopo não importa.
+    if (template && !isDocumentUploadMode()) {
       const { data: instance } = await supabase
         .from("document_instances")
         .select("data_json")
@@ -226,8 +232,9 @@ export async function PATCH(
         return NextResponse.json(
           {
             ok: false,
-            error:
-              "Gere e armazene uma versão do contrato antes de concluir a revisão.",
+            error: isDocumentUploadMode()
+              ? "Anexe o arquivo do contrato antes de concluir."
+              : "Gere e armazene uma versão do contrato antes de concluir a revisão.",
             code: "CONTRACT_ARTIFACT_REQUIRED",
           },
           { status: 422 },
@@ -300,7 +307,9 @@ export async function PATCH(
             oportunidadeId,
             kind: "etapa_alterada",
             title: "Etapa alterada",
-            detail: "Revisão Societário e Contratos concluída — contrato liberado para envio.",
+            detail: isDocumentUploadMode()
+              ? "Contrato anexado e concluído pela equipe de contratos — liberado para envio."
+              : "Revisão Societário e Contratos concluída — contrato liberado para envio.",
             etapa: "contrato_elaborado",
             actorAppUserId: auth.profile.id,
             sourceId: `trans:${atomicRow.transition_id}`,

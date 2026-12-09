@@ -48,3 +48,13 @@ export function dialogSelectOutsideHandlers() {
     },
   };
 }
+
+/**
+ * A lista do Select (Base UI) não entra na pilha de camadas do Radix: com ela aberta, o Esc
+ * chega ao Dialog e fechava a janela inteira (teste de usabilidade de 08/12/2026). Enquanto
+ * houver uma lista aberta, o Esc é dela.
+ */
+export function hasOpenBaseUiSelectPopup(doc: Document | null = typeof document === "undefined" ? null : document): boolean {
+  if (!doc) return false;
+  return Boolean(doc.querySelector('[data-slot="select-content"][data-open]'));
+}

@@ -40,7 +40,12 @@ export function getEscopoEntryForArea(
 
 export function isEscopoEntryStarted(entry: PropostaEscopoDetalheEntry | undefined): boolean {
   if (!entry) return false;
-  return Boolean(entry.tipoId?.trim() || entry.subtipoId?.trim());
+  return Boolean(entry.tipoId?.trim() || entry.subtipoId?.trim() || entry.textoLivre?.trim());
+}
+
+/** Bloco escrito em texto livre (proposta por arquivo): sem tipo do catálogo. */
+export function isEscopoEntryLivre(entry: PropostaEscopoDetalheEntry | undefined): boolean {
+  return Boolean(entry && !entry.tipoId?.trim() && !entry.subtipoId?.trim() && entry.textoLivre?.trim());
 }
 
 /** Mesmas regras que `refreshSolicitacaoConcluidaForEscopoJson` no servidor. */
@@ -70,6 +75,8 @@ export function isEscopoEntryCompleteWithCatalog(
   scopeCatalog: PropostaTiposCatalog,
   _investmentCatalog: InvestimentoTipoDef[],
 ): boolean {
+  // Texto livre (proposta por arquivo): o bloco está preenchido quando tem o escopo escrito.
+  if (isEscopoEntryLivre(entry)) return true;
   if (!entry?.tipoId?.trim() || !entry?.subtipoId?.trim()) return false;
   const catalogArea = normalizePracticeAreaKey(areaKeyFromRow);
   const sub = findScopeSubtype(scopeCatalog, catalogArea, entry.tipoId, entry.subtipoId);

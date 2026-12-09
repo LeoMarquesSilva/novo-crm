@@ -52,6 +52,7 @@ export const CRM_IN_APP_NOTIFICATION_TIPO_LABELS: Record<string, string> = {
   contrato_parcialmente_assinado: "Contrato — assinatura parcial",
   contrato_cancelado:             "Contrato cancelado",
   contract_review_requested:      "Revisão de contrato solicitada",
+  contrato_arquivo_enviado:       "Contrato anexado",
   contrato_implantacao_pendente:  "Contrato — implantação pendente",
   contrato_fechamento_pendente:   "Contrato — fechamento pendente",
   contrato_renovacao_pendente:    "Contrato — renovação pendente",
@@ -130,6 +131,7 @@ export function notificationTabGroupForTipo(tipo: string): Exclude<NotificationT
     tipo === "contrato_parcialmente_assinado" ||
     tipo === "contrato_cancelado" ||
     tipo === "contract_review_requested" ||
+    tipo === "contrato_arquivo_enviado" ||
     tipo === "contrato_implantacao_pendente" ||
     tipo === "contrato_fechamento_pendente" ||
     tipo === "contrato_renovacao_pendente" ||

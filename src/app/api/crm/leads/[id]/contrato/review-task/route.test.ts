@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -97,6 +97,11 @@ describe("PATCH review-task", () => {
 });
 
 describe("POST review-task", () => {
+  // O pedido de revisão pelo builder só vale com os montadores ativos (proposta/contrato por
+  // arquivo usa o pedido do contrato, `contrato/pedido`).
+  beforeEach(() => vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", "1"));
+  afterEach(() => vi.unstubAllEnvs());
+
   const request = (prazoRevisao: string) =>
     POST(
       new NextRequest("http://localhost", { method: "POST", body: JSON.stringify({ prazoRevisao }) }),
@@ -132,6 +137,15 @@ describe("POST review-task", () => {
     const fake = setupPostDb();
     const res = await request("31/02/2026");
     expect(res.status).toBe(400);
+    expect(fake.calls.some((c) => c.method === "upsert")).toBe(false);
+  });
+
+  it("com o contrato por arquivo (montador inativo) não mexe na tarefa", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", "");
+    mockCrmSession({ role: "comercial" });
+    const fake = setupPostDb();
+    const res = await request("2026-10-20");
+    expect(res.status).toBe(409);
     expect(fake.calls.some((c) => c.method === "upsert")).toBe(false);
   });
 });

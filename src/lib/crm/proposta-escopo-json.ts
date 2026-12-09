@@ -142,11 +142,16 @@ export function normalizeEscopoEntry(raw: unknown): PropostaEscopoDetalheEntry {
   const subtipoId = typeof e.subtipoId === "string" ? e.subtipoId : "";
   const placeholders = normalizePlaceholdersRecord(e.placeholders);
   const investimento = normalizeInvestimento(e.investimento);
+  const textoLivre = typeof e.textoLivre === "string" && e.textoLivre.trim() ? e.textoLivre : undefined;
+  const investimentoLivre =
+    typeof e.investimentoLivre === "string" && e.investimentoLivre.trim() ? e.investimentoLivre : undefined;
   const base: PropostaEscopoDetalheEntry = {
     id,
     tipoId,
     subtipoId,
     ...(Object.keys(placeholders).length ? { placeholders } : {}),
+    ...(textoLivre ? { textoLivre } : {}),
+    ...(investimentoLivre ? { investimentoLivre } : {}),
   };
   return investimento ? { ...base, investimento } : base;
 }
@@ -235,6 +240,8 @@ function entryScore(entry: PropostaEscopoDetalheEntry): number {
   if (entry.investimento?.subtipoId?.trim()) score += 2;
   score += Object.values(entry.investimento?.placeholders ?? {}).filter((value) => value.trim())
     .length;
+  if (entry.textoLivre?.trim()) score += 2;
+  if (entry.investimentoLivre?.trim()) score += 1;
   return score;
 }
 

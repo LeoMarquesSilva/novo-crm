@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Pencil, RotateCcw, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PracticeAreaIconBadge } from "@/lib/crm/area-lucide-icon";
@@ -45,6 +45,9 @@ export type LeadFieldEditorKind =
   | "phone"
   | "url";
 
+/** Campos de uma linha em que Enter salva (nos outros o Enter é do próprio controle). */
+const ENTER_SALVA = new Set<LeadFieldEditorKind>(["text", "email", "date", "time", "percent", "number", "phone", "url"]);
+
 interface LeadDetailFieldEditorProps {
   leadId: string;
   scope: "intake" | "rd" | "pipeline";
@@ -77,6 +80,8 @@ interface LeadDetailFieldEditorProps {
   displayVariant?: "card" | "row";
   className?: string;
   onAfterSave?: (savedValue: string) => void;
+  /** Só mostra o valor, sem o lápis de editar (etapa encerrada ou quem não pode editar). */
+  readOnly?: boolean;
 }
 
 type AppUserOption = {
@@ -213,8 +218,10 @@ export function LeadDetailFieldEditor({
   displayVariant = "card",
   className,
   onAfterSave,
+  readOnly = false,
 }: LeadDetailFieldEditorProps) {
   const [editing, setEditing] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [committedValue, setCommittedValue] = useState(value);
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string | null>(null);
@@ -416,6 +423,48 @@ export function LeadDetailFieldEditor({
   }
 
   const showRdBadge = scope === "rd" && valueSource === "crm";
+  const clicavel = !editing && !readOnly;
+
+  // Ao abrir a edição, o cursor já vai para o campo (sem rolar a página).
+  useEffect(() => {
+    if (!editing) return;
+    const campo = rootRef.current?.querySelector<HTMLElement>("input:not([type='hidden']), textarea");
+    campo?.focus({ preventScroll: true });
+  }, [editing]);
+
+  // Teste de usabilidade (08/12/2026): clicar no campo não fazia nada e o lápis só aparecia com o
+  // mouse em cima. Agora o clique em qualquer ponto do campo abre a edição (menos em botões/links e
+  // quando a pessoa está selecionando o texto para copiar).
+  const editarPeloClique = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!clicavel) return;
+    const alvo = event.target as HTMLElement;
+    if (alvo.closest("button, a, input, textarea, select, [role='combobox']")) return;
+    if (typeof window !== "undefined" && window.getSelection()?.toString()) return;
+    startEdit();
+  };
+
+  // Enter salva (nos campos de uma linha) e Esc cancela. Teclas vindas da lista de um Select ou do
+  // calendário (camadas abertas por cima) ficam com elas.
+  const atalhosDaEdicao = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const alvo = event.target as HTMLElement;
+    if (alvo.closest("[data-radix-popper-content-wrapper], [data-slot='select-content']")) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+      return;
+    }
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      alvo instanceof HTMLInputElement &&
+      ENTER_SALVA.has(kind) &&
+      !saving
+    ) {
+      event.preventDefault();
+      void save();
+    }
+  };
 
   return (
     <div
@@ -428,8 +477,12 @@ export function LeadDetailFieldEditor({
           : displayVariant === "row"
             ? "min-w-0 bg-white px-4 py-3.5"
             : "rounded-(--radius-v2-md) border border-neutral-200 bg-white p-3",
+        clicavel && !omitLabel ? "cursor-pointer transition-colors hover:bg-neutral-50" : null,
         className,
       )}
+      ref={rootRef}
+      onClick={clicavel ? editarPeloClique : undefined}
+      onKeyDown={editing ? atalhosDaEdicao : undefined}
     >
       <div className="flex items-start justify-between gap-2">
         {!omitLabel ? (
@@ -465,19 +518,21 @@ export function LeadDetailFieldEditor({
                 <RotateCcw className="h-3.5 w-3.5" />
               </Button>
             ) : null}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              // Com mouse, o lápis só aparece no hover da linha ou no foco (12/11/2026: eram ~19 lápis
-              // sempre visíveis na Visão geral). Em tela de toque (sem hover) continua sempre visível.
-              className="lead-field-edit size-8 text-muted-foreground hover:text-foreground"
-              title={`Editar ${label}`}
-              aria-label={`Editar ${label}`}
-              onClick={startEdit}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
+            {readOnly ? null : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                // Com mouse, o lápis só aparece no hover da linha ou no foco (12/11/2026: eram ~19 lápis
+                // sempre visíveis na Visão geral). Em tela de toque (sem hover) continua sempre visível.
+                className="lead-field-edit size-8 text-muted-foreground hover:text-foreground"
+                title={`Editar ${label}`}
+                aria-label={`Editar ${label}`}
+                onClick={startEdit}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </div>
         ) : null}
       </div>

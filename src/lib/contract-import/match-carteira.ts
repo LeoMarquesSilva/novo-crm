@@ -23,7 +23,8 @@ export type ContractImportMatch = {
 
 const OFFICE_NAME = /bismarchi|\bsociedade de advogados\b/i;
 
-function isOwnLawFirm(party: { razaoSocial: string; documento: string }): boolean {
+/** Parte que é o próprio escritório (pela raiz do CNPJ ou pelo nome). */
+export function isOwnLawFirm(party: { razaoSocial: string; documento: string }): boolean {
   return isOwnLawFirmRoot(cnpjRoot(party.documento)) || OFFICE_NAME.test(party.razaoSocial);
 }
 

@@ -72,6 +72,39 @@ describe("buildLeadStageDurationItems", () => {
     });
   });
 
+  it("sem due diligence, as etapas da due saem da faixa (a não ser que o lead tenha passado por elas)", () => {
+    const semDue = buildLeadStageDurationItems("reuniao", timeline([]), false).map((item) => item.stage);
+    expect(semDue).toEqual([
+      "reuniao",
+      "confeccao_proposta",
+      "proposta_enviada",
+      "confeccao_contrato",
+      "contrato_elaborado",
+      "contrato_enviado",
+      "contrato_assinado",
+    ]);
+
+    const dueDesligadaDepois = buildLeadStageDurationItems(
+      "reuniao",
+      timeline([
+        {
+          id: "p1",
+          etapa: "levantamento_dados",
+          etapaLabel: "Levantamento de Dados",
+          enteredAt: "2026-09-01T00:00:00.000Z",
+          exitedAt: "2026-09-02T00:00:00.000Z",
+          durationMs: 24 * 60 * 60 * 1000,
+          durationLabel: "1 dia",
+          isCurrent: false,
+          source: null,
+        },
+      ]),
+      false,
+    ).map((item) => item.stage);
+    expect(dueDesligadaDepois).toContain("levantamento_dados");
+    expect(dueDesligadaDepois).not.toContain("compilacao");
+  });
+
   it("usa apenas as etapas do pós-venda quando o lead está nesse funil", () => {
     const items = buildLeadStageDurationItems(
       "boas_vindas",

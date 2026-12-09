@@ -13,6 +13,8 @@ export type GeneratedDocumentVersionListItem = {
   generated_file_path: string | null;
   generated_at: string;
   file_available: boolean;
+  /** Linha extra (ex.: nome do arquivo anexado e quem anexou). */
+  detail?: string | null;
 };
 
 export function GeneratedDocumentVersionList({
@@ -70,6 +72,11 @@ export function GeneratedDocumentVersionList({
               <p className="text-xs text-muted-foreground">
                 {formatDateTimeBr(version.generated_at)}
               </p>
+              {version.detail ? (
+                <p className="truncate text-xs text-text-secondary-v2" title={version.detail}>
+                  {version.detail}
+                </p>
+              ) : null}
             </div>
             {version.file_available ? (
               <div className="flex shrink-0 items-center gap-1">

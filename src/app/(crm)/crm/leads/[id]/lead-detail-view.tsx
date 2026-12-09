@@ -5,14 +5,25 @@ import Link from "next/link";
 import { notFound, usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
+  BriefcaseBusiness,
   Building2,
+  CalendarPlus,
   CheckCircle2,
   CircleAlert,
   ChevronDown,
   ExternalLink,
   FileSpreadsheet,
+  Filter,
+  Handshake,
+  HeartHandshake,
+  History,
+  Inbox,
   LinkIcon,
+  MonitorUp,
   Presentation,
+  RefreshCcw,
+  ScanSearch,
+  Target,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -47,6 +58,8 @@ import {
   isPosVendaPipelineStage,
 } from "@/lib/crm/pipeline-board-config";
 import { formatDateTimeBr, formatDateTimeMinutesBr } from "@/lib/format-datetime";
+import { tempoRelativoBr } from "@/lib/tempo-relativo";
+import { leadAreas } from "@/modules/crm/application/services/new-lead-payload";
 import { getDueAreaTaskStatus, type DueAreaTaskStatus } from "@/lib/crm/due-area-task-status";
 import { isDueAreaTaskDelivered } from "@/lib/crm/due-area-task-status";
 import { resolveRdFieldEditor } from "@/lib/crm/lead-rd-field-editor-map";
@@ -65,6 +78,10 @@ import {
 import { LeadDetailOverview } from "./lead-detail-overview";
 import { PropostaDocumentBuilder } from "./proposta-document-builder";
 import { ContratoDocumentBuilder } from "./contrato-document-builder";
+import { PropostaArquivoHub } from "./proposta-arquivo-hub";
+import { ContratoArquivoHub } from "./contrato-arquivo-hub";
+import { LeadProximoPassoEtapa } from "./lead-proximo-passo-etapa";
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 import { LeadNotesTab } from "./lead-notes-tab";
 import { LeadLifecycleTimelinePanel } from "@/components/crm/lead-lifecycle-timeline-panel";
 import { DueApresentacaoPanel } from "@/components/crm/due-apresentacao/due-apresentacao-panel";
@@ -98,6 +115,8 @@ export function LeadDetailView({
   const ddSimNao = lead.haveraDueDiligence ? "Sim" : "Não";
   const isProposalStage = lead.etapa === "confeccao_proposta";
   const proposalDocumentAvailable = isProposalDocumentAvailable(lead.etapa);
+  /** Montadores de proposta/contrato inativos: os documentos sobem como arquivo. */
+  const documentUploadMode = isDocumentUploadMode();
   const isContractStage = [
     "confeccao_contrato",
     "contrato_elaborado",
@@ -109,12 +128,22 @@ export function LeadDetailView({
   const hasRdHistory = Boolean(lead.rdDealId || lead.rdDealUrl || lead.filledFields.length > 0);
   /** Lead do RD só leitura: ainda não convertido na virada. */
   const isRdLead = hasRdHistory && !lead.rdMigradoEm;
+  const captador =
+    lead.intakeFields.find((field) => field.key === "solicitante_nome")?.resolvedUser ??
+    lead.intakeFields.find((field) => field.key === "email_solicitante")?.resolvedUser;
+  const captadorFoto = captador?.fullName ? { nome: captador.fullName, avatarUrl: captador.avatarUrl ?? null } : null;
   /**
    * A aba Contrato continua no pós-venda (Financeiro trabalha de Inclusão no Faturamento em diante)
    * para consultar o contrato; editar segue exigindo `contract.edit` (builder e rotas).
    * `isContractStage` continua decidindo a aba que abre por padrão.
    */
   const showContractTab = isContractStage || (!isRdLead && isPosVendaPipelineStage(lead.etapa));
+  /** Proposta/contrato por arquivo: lead do RD sem conversão e lead perdido ficam só consulta. */
+  const documentosSomenteLeitura = isRdLead
+    ? "Negociação do RD ainda não convertida: a proposta e o contrato foram tratados fora do CRM. Aqui é só consulta."
+    : lead.encerramento === "perdido"
+      ? "Negociação marcada como perdida: reabra o lead para mexer na proposta ou no contrato."
+      : null;
   const isOnboardingStage = ["aguardando_cadastro", "cadastro_novo_cliente"].includes(lead.etapa);
   const showOnboardingTab =
     !isRdLead &&
@@ -232,6 +261,18 @@ export function LeadDetailView({
         </div>
       ) : null}
 
+      {!isRdLead && !lead.rdMigracaoPendente ? (
+        <LeadProximoPassoEtapa
+          lead={lead}
+          comercial={captadorFoto}
+          podeEditar={
+            lead.isSystemCreated &&
+            lead.encerramento !== "perdido" &&
+            (viewer?.role === "admin" || viewer?.role === "comercial")
+          }
+        />
+      ) : null}
+
       <main className="min-w-0">
           <Tabs
             value={visibleTab}
@@ -310,7 +351,13 @@ export function LeadDetailView({
 
             <TabsContent value="proposal" className="mt-4 space-y-5">
               <section id="proposta" className="scroll-mt-6">
-                {proposalDocumentAvailable &&
+                {documentUploadMode && proposalDocumentAvailable ? (
+                  // Proposta por arquivo (03/12/2026): escopo em texto livre + arquivo anexado.
+                  <PropostaArquivoHub lead={lead} viewer={viewer} somenteLeitura={documentosSomenteLeitura} />
+                ) : null}
+
+                {!documentUploadMode &&
+                proposalDocumentAvailable &&
                 (!isProposalStage || proposalPipelineFields.length > 0) ? (
                   <PropostaDocumentBuilder
                     lead={lead}
@@ -322,7 +369,7 @@ export function LeadDetailView({
                   />
                 ) : null}
 
-                {isProposalStage && proposalPipelineFields.length === 0 ? (
+                {!documentUploadMode && isProposalStage && proposalPipelineFields.length === 0 ? (
                   <Card className="border-border bg-white p-6">
                     <CardHeader className="px-0 pt-0">
                       <CardTitle className="text-lg font-semibold tracking-tight text-foreground">
@@ -353,11 +400,20 @@ export function LeadDetailView({
             {showContractTab ? (
               <TabsContent value="contract" className="mt-4 space-y-5">
                 <section id="contrato" className="scroll-mt-6">
-                  <ContratoDocumentBuilder
-                    lead={lead}
-                    propostaEmpresaPrincipalNome={propostaEmpresaPrincipalNome}
-                    appUsersByEmail={appUsersByEmail}
-                  />
+                  {documentUploadMode ? (
+                    // Contrato por arquivo (03/12/2026): pedido + Word anexado pela equipe de contratos.
+                    <ContratoArquivoHub
+                      lead={lead}
+                      appUsersByEmail={appUsersByEmail}
+                      somenteLeitura={documentosSomenteLeitura}
+                    />
+                  ) : (
+                    <ContratoDocumentBuilder
+                      lead={lead}
+                      propostaEmpresaPrincipalNome={propostaEmpresaPrincipalNome}
+                      appUsersByEmail={appUsersByEmail}
+                    />
+                  )}
                 </section>
               </TabsContent>
             ) : null}
@@ -477,6 +533,24 @@ export function LeadDetailView({
   );
 }
 
+/** Ícone de cada origem do lead, os mesmos do formulário de novo lead. */
+const ORIGEM_ICONES: Record<string, LucideIcon> = {
+  "Indicação": Handshake,
+  "Lead Ativa": Target,
+  "Lead Digital": MonitorUp,
+  "Lead Passiva": BriefcaseBusiness,
+  "Cross Selling": RefreshCcw,
+};
+
+/** Áreas do cadastro inicial ("Cível, Trabalhista"), só as conhecidas, na ordem gravada. */
+function areasDoLead(raw: string | null | undefined): string[] {
+  const conhecidas = new Set<string>(leadAreas);
+  return (raw ?? "")
+    .split(",")
+    .map((a) => a.trim())
+    .filter((a) => conhecidas.has(a));
+}
+
 function normalizeEntityLabel(value: string): string {
   return value
     .normalize("NFD")
@@ -537,11 +611,55 @@ function LeadDetailHero({
   // Origem, funil e datas aparecem só aqui (antes também no quadro de destaques, no resumo e no
   // cartão "Sobre o lead"). Etapa atual e tempo na etapa ficam na faixa logo abaixo; due diligence,
   // no campo editável da Visão geral; quem cadastrou, no Cadastro inicial.
+  const OrigemIcone = ORIGEM_ICONES[leadTypeDisplay] ?? Handshake;
+  const FunilIcone = isPosVenda ? HeartHandshake : pipelineLabel === "Pré-funil" ? Inbox : Filter;
+  const areasLead = areasDoLead(lead.intakeFields.find((f) => f.key === "areas_analise")?.value);
   const context: CrmEntityHeaderContextItem[] = [
-    { label: "Origem", value: leadTypeDisplay },
-    { label: "Funil", value: pipelineLabel },
-    { label: "Criado em", value: formatDateTimeMinutesBr(lead.criadoEm) },
-    ...(lead.atualizadoEm ? [{ label: "Atualizado em", value: formatDateTimeMinutesBr(lead.atualizadoEm) }] : []),
+    { icon: <OrigemIcone />, label: "Origem", value: leadTypeDisplay },
+    { icon: <FunilIcone />, label: "Funil", value: pipelineLabel },
+    ...(areasLead.length
+      ? [
+          {
+            label: areasLead.length === 1 ? "Área" : "Áreas",
+            title: areasLead.join(", "),
+            value: (
+              <span className="inline-flex min-w-0 items-center gap-1.5">
+                {areasLead.slice(0, 4).map((area) => (
+                  <span key={area} className="inline-flex min-w-0 items-center gap-1">
+                    <PracticeAreaIconBadge area={area} size="xs" />
+                    {areasLead.length <= 2 ? <span className="truncate">{area}</span> : null}
+                  </span>
+                ))}
+                {areasLead.length > 4 ? <span className="text-muted-foreground">+{areasLead.length - 4}</span> : null}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    ...(lead.haveraDueDiligence == null
+      ? []
+      : [
+          {
+            icon: <ScanSearch className={lead.haveraDueDiligence ? "text-info-text" : undefined} />,
+            value: lead.haveraDueDiligence ? "Com due diligence" : "Sem due diligence",
+          },
+        ]),
+    {
+      icon: <CalendarPlus />,
+      label: "Criado",
+      value: tempoRelativoBr(lead.criadoEm),
+      title: `Criado em ${formatDateTimeMinutesBr(lead.criadoEm)}`,
+    },
+    ...(lead.atualizadoEm
+      ? [
+          {
+            icon: <History />,
+            label: "Atualizado",
+            value: tempoRelativoBr(lead.atualizadoEm),
+            title: `Atualizado em ${formatDateTimeMinutesBr(lead.atualizadoEm)}`,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -639,7 +757,11 @@ function LeadDetailHero({
         context={context}
       />
 
-      <LeadStageDurationStrip currentStage={lead.etapa} timeline={lead.lifecycleTimeline} />
+      <LeadStageDurationStrip
+        currentStage={lead.etapa}
+        timeline={lead.lifecycleTimeline}
+        hasDueDiligence={lead.haveraDueDiligence !== false}
+      />
     </div>
   );
 }

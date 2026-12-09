@@ -12,6 +12,7 @@ export function TagSelectable({
   checked,
   onToggle,
   icon: Icon,
+  leading,
   children,
   hint,
   className,
@@ -20,6 +21,8 @@ export function TagSelectable({
   checked: boolean;
   onToggle: () => void;
   icon: ComponentType<{ className?: string }>;
+  /** Substitui a caixa do ícone (ex.: o ícone colorido da área, igual ao resto do CRM). */
+  leading?: ReactNode;
   children: ReactNode;
   /** Texto auxiliar dentro do botão (não bloqueia o clique). */
   hint?: ReactNode;
@@ -53,16 +56,20 @@ export function TagSelectable({
         className,
       )}
     >
-      <span
-        className={cn(
-          "pointer-events-none inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-(--radius-v2-md) border transition-colors",
-          checked
-            ? "border-interactive-300 bg-white text-interactive-700"
-            : "border-border bg-surface-subtle text-muted-foreground",
-        )}
-      >
-        <Icon className="h-4 w-4" />
-      </span>
+      {leading ? (
+        <span className="pointer-events-none inline-flex shrink-0">{leading}</span>
+      ) : (
+        <span
+          className={cn(
+            "pointer-events-none inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-(--radius-v2-md) border transition-colors",
+            checked
+              ? "border-interactive-300 bg-white text-interactive-700"
+              : "border-border bg-surface-subtle text-muted-foreground",
+          )}
+        >
+          <Icon className="h-4 w-4" />
+        </span>
+      )}
       <span className="min-w-0 flex-1">
         <span className="block font-medium leading-snug text-foreground">{children}</span>
         {hint ? (

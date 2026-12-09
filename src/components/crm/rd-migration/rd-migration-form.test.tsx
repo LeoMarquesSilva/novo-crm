@@ -12,6 +12,9 @@ import { parseRdMigrationValues } from "@/lib/crm/rd-migration/values";
 
 import { RdMigrationForm } from "./rd-migration-form";
 
+// Formulário grande (várias seções e selects): na bateria completa, com a máquina carregada, passava de 5 s.
+vi.setConfig({ testTimeout: 20_000 });
+
 const leadId = "00000000-0000-4000-8000-0000000000bb";
 
 function detailFor(overrides: Partial<RdMigrationDetail> = {}): RdMigrationDetail {

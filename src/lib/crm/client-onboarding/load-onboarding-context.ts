@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { readStoredEngine } from "@/lib/crm/contract-engine/persist";
+import { parseContractAdjustment } from "@/lib/crm/contract-engine/adjustment";
 import { loadRdMigrationLeadState, rdMigrationBlocksAdvance } from "@/lib/crm/rd-migration/state";
 import { parseAmount } from "@/lib/crm/contract-engine/money";
 import { resolveContractingParties } from "@/lib/crm/contract-engine/proposal-snapshot";
@@ -186,7 +187,15 @@ export async function loadOnboardingContext(
     startRule: engine?.startRule ?? null,
     payment: engine?.payment ?? null,
     investmentSubtypes: engine?.investment.items.map((item) => item.subtipoId).filter(Boolean) ?? [],
-    adjustment: engine?.adjustment ?? null,
+    // Contrato por arquivo (03/12/2026): sem o montador, o reajuste vem do pedido do contrato
+    // (mesma chave `contract_adjustment` do rascunho).
+    adjustment:
+      engine?.adjustment ??
+      parseContractAdjustment(
+        dataJson && typeof dataJson === "object" && !Array.isArray(dataJson)
+          ? (dataJson as Record<string, unknown>).contract_adjustment
+          : null,
+      ),
     // Sem o êxito: ele não entra na base mensal do rateio.
     investmentTotal:
       engine?.investment.items

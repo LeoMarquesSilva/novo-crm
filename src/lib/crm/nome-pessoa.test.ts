@@ -17,6 +17,16 @@ describe("maskNomePessoa", () => {
     expect(maskNomePessoa("ÉRICA ÂNGELA")).toBe("Érica Ângela");
   });
 
+  it("mantém sigla em maiúsculas dentro de um nome normal", () => {
+    expect(maskNomePessoa("Carla Teste UX")).toBe("Carla Teste UX");
+    expect(maskNomePessoa("joão silva TI")).toBe("João Silva TI");
+    // Uma letra só não é sigla; nome todo em maiúsculas continua normalizado.
+    expect(maskNomePessoa("carla teste u")).toBe("Carla Teste U");
+    expect(maskNomePessoa("CARLA TESTE UX")).toBe("Carla Teste Ux");
+    // Sobrenome em maiúsculas não é sigla: continua corrigido.
+    expect(maskNomePessoa("joão SILVA")).toBe("João Silva");
+  });
+
   it("mantém os espaços de quem ainda está digitando", () => {
     expect(maskNomePessoa("lucas ")).toBe("Lucas ");
     expect(maskNomePessoa("")).toBe("");

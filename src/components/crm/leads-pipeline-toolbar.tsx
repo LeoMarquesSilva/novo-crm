@@ -381,7 +381,7 @@ export function LeadsPipelineToolbar({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="lead-owner" className="text-xs font-medium text-muted-foreground">
-              Responsável (usuário)
+              Responsável
             </Label>
             <Select value={ownerFilter} onValueChange={(v) => onOwnerFilterChange(v ?? "todos")}>
               <SelectTrigger

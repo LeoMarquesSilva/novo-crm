@@ -30,6 +30,7 @@ import { fetchLeadLifecycleTimeline, type LeadLifecycleTimeline } from "@/lib/cr
 import { userFacingFieldLabel } from "@/lib/crm/user-facing-field-label";
 import { parseClientOnboardingPayload } from "@/modules/crm/domain/client-onboarding";
 import { contractSetupHref, parseLeadInclusion, type LeadInclusionView } from "@/lib/crm/contract-inclusion/lead-inclusion-view";
+import { isDocumentUploadMode, PROPOSTA_ARQUIVO_DADOS_CODES } from "@/lib/crm/documentos-por-arquivo";
 
 export type { LeadIntakeEmpresaRow } from "./lead-intake-types";
 
@@ -177,7 +178,10 @@ export interface LeadDetailData extends Oportunidade {
 }
 
 /** Campos do funil que a ficha traz mesmo sem valor gravado (os editores precisam do id). */
-const ALWAYS_LOADED_PIPELINE_CODES = ["cp_tributacao", "cp_gestor_contrato"] as const;
+const ALWAYS_LOADED_PIPELINE_CODES: readonly string[] = isDocumentUploadMode()
+  ? // Proposta por arquivo: a aba Proposta edita estes dados (vão para o pedido do contrato).
+    [...PROPOSTA_ARQUIVO_DADOS_CODES]
+  : ["cp_tributacao", "cp_gestor_contrato"];
 
 function normalizeLabel(label: string): string {
   return label

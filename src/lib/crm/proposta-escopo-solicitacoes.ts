@@ -10,8 +10,7 @@ import { parseAreasList } from "@/lib/crm/proposta-escopo-json";
 import type { PropostaEscopoDetalhe } from "@/data/proposta-tipos-catalog";
 import { dispatchPropostaEscopoChannelNotifications } from "@/lib/crm/proposta-escopo-notify-channels";
 import { recordLeadActivityEvent } from "@/lib/crm/record-lead-activity";
-
-const PRAZO_HORAS_DEFAULT = 72;
+import { lerDataLimiteDoEscopo, prazoDoPedidoDeEscopo } from "@/lib/crm/prazo-pedido-escopo";
 
 /** Resolve o gestor (`app_users.id`) cuja coluna `area` coincide com a chave de área. */
 export async function findGestorAppUserIdForArea(
@@ -113,7 +112,11 @@ export async function syncPropostaEscopoSolicitacoesForOportunidade(
   supabase: SupabaseClient,
   oportunidadeId: string,
   areasDisplay: string,
-  options?: { originado_por?: InAppNotificationActor | null },
+  options?: {
+    originado_por?: InAppNotificationActor | null;
+    /** Data limite (`cp_prazo_entrega`, `yyyy-mm-dd`) já conhecida; sem ela, é lida do lead. */
+    dataLimite?: string | null;
+  },
 ): Promise<void> {
   const { data: opRow } = await supabase
     .from("oportunidades")
@@ -123,7 +126,10 @@ export async function syncPropostaEscopoSolicitacoesForOportunidade(
   if (opRow?.etapa !== "confeccao_proposta") return;
 
   const areas = parseAreasList(areasDisplay);
-  const prazo = new Date(Date.now() + PRAZO_HORAS_DEFAULT * 60 * 60 * 1000).toISOString();
+  // Prazo = data limite de preenchimento (fim do dia em Brasília); sem ela, 72 h.
+  const dataLimite =
+    options?.dataLimite !== undefined ? options.dataLimite : await lerDataLimiteDoEscopo(supabase, oportunidadeId);
+  const prazo = prazoDoPedidoDeEscopo(dataLimite);
 
   const { data: existing, error: exErr } = await supabase
     .from("proposta_escopo_solicitacao")

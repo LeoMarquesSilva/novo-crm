@@ -13,10 +13,12 @@ import {
   parsePropostaEmpresasJson,
   type EmpresaIntakeRow,
 } from "@/lib/crm/proposta-empresas";
-import { PROPOSTA_TIPOS_CATALOG, type PropostaAreaKey } from "@/data/proposta-tipos-catalog";
-import { normalizePracticeAreaKey } from "@/lib/crm/area-keys-alignment";
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 import { comContratantesPadrao } from "@/lib/crm/proposta-contratantes";
-import { areaHasEscopoTipoFilled, extractTiposByAreaFromEscopoJson } from "@/lib/crm/proposta-escopo-direcionamento";
+import {
+  extractTiposByAreaFromEscopoJson,
+  mergeEscopoJsonWithAreaTipos,
+} from "@/lib/crm/proposta-escopo-direcionamento";
 
 type FieldValues = Record<string, string | string[] | undefined>;
 
@@ -108,20 +110,10 @@ export function validateReuniaoConfeccaoValues(params: {
   }
   const areas = normalizeAreasObjetoFromServer(customValues.cp_areas_objeto);
   if (!areas || areas.length === 0) {
-    return "Selecione pelo menos uma área de escopo.";
+    return "Selecione pelo menos uma área da proposta.";
   }
-  const escopoRaw =
-    typeof customValues.cp_escopo_detalhe_json === "string"
-      ? customValues.cp_escopo_detalhe_json
-      : "";
-  const tiposByArea = extractTiposByAreaFromEscopoJson(escopoRaw, areas);
-  for (const area of areas) {
-    const catalogArea = normalizePracticeAreaKey(area) as PropostaAreaKey;
-    const tipos = PROPOSTA_TIPOS_CATALOG[catalogArea] ?? [];
-    if (tipos.length > 0 && !areaHasEscopoTipoFilled(tiposByArea, area)) {
-      return `Selecione pelo menos um tipo de escopo para a área ${area}.`;
-    }
-  }
+  // Só as áreas (09/12/2026, a pedido do usuário): a janela não pede mais tipo de escopo do catálogo,
+  // em nenhum modo. Quem escreve o escopo é a área, na aba Proposta.
   if (!String(customValues.cp_prazo_entrega ?? "").trim()) {
     return "Informe a data limite de preenchimento.";
   }
@@ -166,6 +158,21 @@ export function withConfeccaoQualificacao(params: {
   empresasIntake: EmpresaIntakeRow[];
 }): FieldValues {
   const { customValues, empresasIntake } = params;
+  // Proposta por arquivo: sem a escolha de tipos, o JSON do escopo só era montado ao mexer nas
+  // áreas. Com as áreas pré-marcadas ele ia vazio (e o campo é obrigatório na migration original).
+  const escopoLivre: FieldValues = {};
+  if (isDocumentUploadMode()) {
+    const areas = normalizeAreasObjetoFromServer(customValues.cp_areas_objeto) ?? [];
+    const escopoRaw =
+      typeof customValues.cp_escopo_detalhe_json === "string" ? customValues.cp_escopo_detalhe_json : "";
+    if (areas.length > 0) {
+      escopoLivre.cp_escopo_detalhe_json = mergeEscopoJsonWithAreaTipos(
+        escopoRaw,
+        areas,
+        extractTiposByAreaFromEscopoJson(escopoRaw, areas),
+      );
+    }
+  }
   // Sem escolha explícita, as outras pessoas/empresas do cadastro entram como contratantes.
   const empresasPayload = comContratantesPadrao(
     parsePropostaEmpresasJson(
@@ -177,6 +184,7 @@ export function withConfeccaoQualificacao(params: {
   );
   return {
     ...customValues,
+    ...escopoLivre,
     cp_proposta_empresas_json: JSON.stringify(empresasPayload),
     cp_qualificacao: buildCpQualificacaoText({
       empresasIntake,

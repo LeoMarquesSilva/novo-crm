@@ -26,6 +26,8 @@ import { RD_KANBAN_VIEW_ONLY_MESSAGE } from "@/lib/crm/rd-kanban-view";
 import { isDueReviewApprovedForCycle } from "@/lib/crm/due-area-task-status";
 import { countDuePptDocuments, semRevisaoPorFaltaDeProcessos } from "@/lib/crm/due-area-tasks";
 import { saoPauloDateYmd } from "@/lib/format-datetime";
+import { gestoresDasAreas } from "@/lib/crm/gestores-das-areas";
+import { PROPOSAL_SCOPE_OPTIONS } from "@/lib/crm/proposta-scope-options";
 import {
   loadRdMigrationLeadState,
   rdMigrationBlocksAdvance,
@@ -482,9 +484,16 @@ export async function GET(request: NextRequest) {
       blockingCustom.length > 0 ||
       confirmaReuniao;
 
+    // Reunião → Elaboração da Proposta: quem recebe o aviso de escopo em cada área (foto na janela).
+    const gestoresPorArea =
+      pipeline === "vendas" && row.etapa === "reuniao" && nextStage === "confeccao_proposta"
+        ? await gestoresDasAreas(supabase, PROPOSAL_SCOPE_OPTIONS)
+        : undefined;
+
     return NextResponse.json({
       ok: true,
       needsModal,
+      gestoresPorArea,
       missingLinkProposta: links.linkProposta,
       missingLinkContrato: links.linkContrato,
       leadIntake,
