@@ -22,6 +22,7 @@ import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import type { OpportunityStage } from "@/modules/crm/domain/entities";
 import { parseContratoLeituraIa, type ContratoLeituraIa } from "./leitura-ia-view";
+import { summarizeImportedComponents } from "@/lib/contract-import/summarize-extraction";
 import {
   buildPedidoContratoDefaults,
   parsePedidoContratoGravado,
@@ -66,6 +67,8 @@ export type PedidoContratoView = {
     objetoProposta: string;
     areas: Array<{ area: string; textoLivre: string; investimentoLivre: string; blocosCatalogo: number }>;
     proposta: { versionId: string; versionNumber: number; filename: string; at: string } | null;
+    /** O que a IA leu da proposta anexada (09/12/2026): honorários e objeto para o pedido. */
+    leituraProposta: { honorarios: string[]; objeto: string; reajuste: string; lidaEm: string } | null;
   };
   campos: Record<keyof typeof PEDIDO_CONTRATO_FIELD_CODES, PedidoCampo>;
   defaults: ReturnType<typeof buildPedidoContratoDefaults>;
@@ -208,6 +211,8 @@ export async function loadPedidoContratoView(
   );
   const gestorId = fieldByCode.cp_gestor_contrato ?? "";
   const latestProposal = proposalVersions.find((v) => v.file_available) ?? null;
+  const leituraDaProposta = parseContratoLeituraIa(latestProposal?.upload?.aiReading);
+  const extracaoDaProposta = leituraDaProposta?.status === "read" ? leituraDaProposta.extraction : null;
 
   const campos = Object.fromEntries(
     (Object.entries(PEDIDO_CONTRATO_FIELD_CODES) as Array<[keyof typeof PEDIDO_CONTRATO_FIELD_CODES, string]>).map(
@@ -236,6 +241,14 @@ export async function loadPedidoContratoView(
       tributacao: fieldByCode.cp_tributacao ?? "",
       objetoProposta: fieldByCode.cp_objeto_proposta ?? "",
       areas,
+      leituraProposta: extracaoDaProposta
+        ? {
+            honorarios: summarizeImportedComponents(extracaoDaProposta).filter((linha) => linha.trim()),
+            objeto: extracaoDaProposta.extras?.objectText?.trim() ?? "",
+            reajuste: extracaoDaProposta.adjustmentIndex?.trim() ?? "",
+            lidaEm: leituraDaProposta!.readAt,
+          }
+        : null,
       proposta: latestProposal
         ? {
             versionId: latestProposal.id,
@@ -249,7 +262,14 @@ export async function loadPedidoContratoView(
         : null,
     },
     campos,
-    defaults: buildPedidoContratoDefaults({ fieldByCode, gravado, adjustment, areasTexto: areas, decisor }),
+    defaults: buildPedidoContratoDefaults({
+      fieldByCode,
+      gravado,
+      adjustment,
+      areasTexto: areas,
+      decisor,
+      reajusteDaProposta: extracaoDaProposta?.adjustmentIndex ?? null,
+    }),
     pedido: gravado,
     gestorNome: usuarios.find((u) => u.id === gestorId)?.nome ?? null,
     usuarios,

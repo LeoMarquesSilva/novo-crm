@@ -12,6 +12,7 @@ import {
 } from "@/lib/crm/proposta-escopo-solicitacoes";
 import { recordLeadActivityEvent } from "@/lib/crm/record-lead-activity";
 import { prazoDoPedidoDeEscopo } from "@/lib/crm/prazo-pedido-escopo";
+import { isEscopoPelasAreasEnabled } from "@/lib/crm/documentos-por-arquivo";
 import { isEmailValido, isTelefoneBrValido } from "@/lib/crm/nome-pessoa";
 import { maskPhoneBr } from "@/lib/crm/br-document-mask";
 import { labelForRdFieldKey } from "@/lib/crm/lead-rd-field-labels";
@@ -233,7 +234,7 @@ async function patchPipelineFieldValue(
     .eq("id", oportunidadeId);
   if (opErr) return { ok: false, error: opErr.message };
 
-  if (fieldCode === "cp_areas_objeto") {
+  if (fieldCode === "cp_areas_objeto" && isEscopoPelasAreasEnabled()) {
     let originado_por: InAppNotificationActor | null = null;
     if (viewer?.appUserId) {
       const { data: actorRow } = await supabase

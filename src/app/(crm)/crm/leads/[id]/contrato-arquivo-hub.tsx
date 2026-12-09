@@ -862,6 +862,40 @@ function PedidoContratoDialog({
                 }
               />
             </dl>
+            {r.leituraProposta ? (
+              <div className="space-y-2">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <IaSelo tamanho="sm" />
+                  Lido da proposta pela IA
+                </p>
+                <div className="space-y-1.5 rounded-(--radius-v2-md) border border-violet-border bg-white px-3 py-2 text-xs">
+                  {r.leituraProposta.honorarios.length ? (
+                    <div>
+                      <p className="font-semibold text-foreground">Honorários</p>
+                      {r.leituraProposta.honorarios.map((linha) => (
+                        <p key={linha} className="text-text-secondary-v2">{linha}</p>
+                      ))}
+                    </div>
+                  ) : null}
+                  {r.leituraProposta.objeto ? (
+                    <div>
+                      <p className="font-semibold text-foreground">Objeto</p>
+                      <p className="text-text-secondary-v2">{r.leituraProposta.objeto}</p>
+                    </div>
+                  ) : null}
+                  {r.leituraProposta.reajuste ? (
+                    <p className="text-text-secondary-v2">
+                      <span className="font-semibold text-foreground">Reajuste:</span> {r.leituraProposta.reajuste}
+                    </p>
+                  ) : null}
+                  {!r.leituraProposta.honorarios.length && !r.leituraProposta.objeto && !r.leituraProposta.reajuste ? (
+                    <p className="text-muted-foreground">A IA não achou honorários nem objeto na proposta.</p>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+            {/* Escopo escrito pelas áreas: só quando alguma área escreveu (escopo pelas áreas ligado ou lead antigo). */}
+            {r.areas.some((a) => a.textoLivre.trim() || a.investimentoLivre.trim() || a.blocosCatalogo > 0) ? (
             <div className="space-y-2">
               <p className="text-xs font-semibold text-muted-foreground">Escopo das áreas</p>
               {r.areas.map((a) => (
@@ -877,6 +911,7 @@ function PedidoContratoDialog({
                 </div>
               ))}
             </div>
+            ) : null}
             <p className="text-xs text-muted-foreground">
               Algo errado nas contratantes ou no endereço? Corrija no cadastro do lead (Visão geral) antes de enviar.
             </p>

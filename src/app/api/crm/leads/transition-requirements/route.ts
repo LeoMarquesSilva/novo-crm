@@ -28,6 +28,7 @@ import { countDuePptDocuments, semRevisaoPorFaltaDeProcessos } from "@/lib/crm/d
 import { saoPauloDateYmd } from "@/lib/format-datetime";
 import { gestoresDasAreas } from "@/lib/crm/gestores-das-areas";
 import { PROPOSAL_SCOPE_OPTIONS } from "@/lib/crm/proposta-scope-options";
+import { isEscopoPelasAreasEnabled } from "@/lib/crm/documentos-por-arquivo";
 import {
   loadRdMigrationLeadState,
   rdMigrationBlocksAdvance,
@@ -466,7 +467,10 @@ export async function GET(request: NextRequest) {
         (intakeRow as { areas_analise?: unknown } | null)?.areas_analise,
       );
     }
-    const blockingCustom = listBlockingCustomFields(defs, fieldValues);
+    // Data limite é o prazo das áreas: sem o escopo pelas áreas (09/12/2026), não barra a etapa.
+    const blockingCustom = listBlockingCustomFields(defs, fieldValues).filter(
+      (field) => isEscopoPelasAreasEnabled() || field.field_code !== "cp_prazo_entrega",
+    );
     const warnings = buildTransitionWarnings({
       pipeline: pipeline as PipelineCode,
       nextStage,
@@ -486,7 +490,7 @@ export async function GET(request: NextRequest) {
 
     // Reunião → Elaboração da Proposta: quem recebe o aviso de escopo em cada área (foto na janela).
     const gestoresPorArea =
-      pipeline === "vendas" && row.etapa === "reuniao" && nextStage === "confeccao_proposta"
+      pipeline === "vendas" && row.etapa === "reuniao" && nextStage === "confeccao_proposta" && isEscopoPelasAreasEnabled()
         ? await gestoresDasAreas(supabase, PROPOSAL_SCOPE_OPTIONS)
         : undefined;
 

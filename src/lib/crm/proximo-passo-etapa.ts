@@ -14,13 +14,18 @@ export type ProximoPassoEtapaInput = {
   hojeYmd: string;
   /** Tempo na etapa atual ("3 dias"), ou vazio/"—" quando não se sabe. */
   tempoNaEtapa: string | null;
+  /** Escopo escrito pelas áreas (desligado por padrão desde 09/12/2026): muda o que se diz depois da reunião. */
+  escopoPelasAreas?: boolean;
 };
 
-const DEPOIS_DA_REUNIAO =
+const DEPOIS_DA_REUNIAO_AREAS =
   "Depois da reunião, avance para Elaboração da Proposta: as áreas do lead recebem o aviso para escrever o escopo e os honorários.";
+const DEPOIS_DA_REUNIAO_ARQUIVO =
+  "Depois da reunião, avance para Elaboração da Proposta, monte a proposta com as áreas e anexe o arquivo: a IA lê e preenche os dados do contrato.";
 
 export function proximoPassoDaEtapa(input: ProximoPassoEtapaInput): ProximoPasso | null {
   if (input.perdido) return null;
+  const DEPOIS_DA_REUNIAO = input.escopoPelasAreas ? DEPOIS_DA_REUNIAO_AREAS : DEPOIS_DA_REUNIAO_ARQUIVO;
 
   if (input.etapa === "reuniao") {
     const data = /^\d{4}-\d{2}-\d{2}$/.test(input.reuniao.dataYmd) ? input.reuniao.dataYmd : "";

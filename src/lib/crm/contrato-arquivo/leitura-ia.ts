@@ -3,8 +3,8 @@ import { stripD4SignCertificate } from "@/lib/contract-import/document-text";
 import { extractContractFromText } from "@/lib/contract-import/extract";
 import type { ContractImportExtraction } from "@/lib/contract-import/schemas";
 import { downloadDocumentoArquivo, mergeDocumentoArquivoSnapshot } from "@/lib/crm/documento-arquivo-server";
-import { isDocumentoArquivoSnapshot } from "@/lib/crm/documentos-por-arquivo";
-import { loadDefaultContratoTemplate } from "@/lib/crm/proposta-document-data";
+import { isDocumentoArquivoSnapshot, type DocumentoArquivoTipo } from "@/lib/crm/documentos-por-arquivo";
+import { loadDefaultContratoTemplate, loadDefaultDocumentTemplate } from "@/lib/crm/proposta-document-data";
 import { logServerError, publicErrorMessage } from "@/lib/http/api-errors";
 import { extractDocumentText } from "@/lib/scope-import/text-extraction";
 import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -15,6 +15,11 @@ type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 /** Prazo da IA na leitura do contrato anexado (o mesmo da inclusão no faturamento). */
 const LEITURA_IA_TIMEOUT_MS = 90_000;
 
+const NOME_DO_DOCUMENTO: Record<DocumentoArquivoTipo, { o: string; artigo: string }> = {
+  contrato: { o: "contrato", artigo: "o" },
+  proposta: { o: "proposta", artigo: "a" },
+};
+
 /**
  * Lê o contrato anexado (Word ou PDF) com a IA da importação de contratos e grava o resultado
  * na própria versão (`data_snapshot.aiReading`). Nunca lança: falha vira `status: "failed"`
@@ -24,9 +29,32 @@ export async function lerContratoAnexado(
   supabase: AdminClient,
   params: { oportunidadeId: string; versionId: string },
 ): Promise<ContratoLeituraIa> {
-  const version = await loadContractUploadVersion(supabase, params);
+  return lerDocumentoAnexado(supabase, { ...params, tipo: "contrato" });
+}
+
+/**
+ * Lê a proposta anexada com o mesmo motor (09/12/2026): partes, áreas, honorários, objeto,
+ * tributação, reajuste e 1º vencimento saem da proposta para preencher as etapas seguintes.
+ */
+export async function lerPropostaAnexada(
+  supabase: AdminClient,
+  params: { oportunidadeId: string; versionId: string },
+): Promise<ContratoLeituraIa> {
+  return lerDocumentoAnexado(supabase, { ...params, tipo: "proposta" });
+}
+
+async function lerDocumentoAnexado(
+  supabase: AdminClient,
+  params: { oportunidadeId: string; versionId: string; tipo: DocumentoArquivoTipo },
+): Promise<ContratoLeituraIa> {
+  const nome = NOME_DO_DOCUMENTO[params.tipo];
+  const version = await loadUploadVersion(supabase, params);
   if (!version) {
-    return { status: "failed", readAt: new Date().toISOString(), message: "Arquivo do contrato não encontrado." };
+    return {
+      status: "failed",
+      readAt: new Date().toISOString(),
+      message: `Arquivo d${nome.artigo} ${nome.o} não encontrado.`,
+    };
   }
 
   let reading: ContratoLeituraIa;
@@ -61,7 +89,7 @@ export async function lerContratoAnexado(
     reading = {
       status: "failed",
       readAt: new Date().toISOString(),
-      message: publicErrorMessage(error, "A IA não conseguiu ler o contrato. Tente de novo em instantes."),
+      message: publicErrorMessage(error, `A IA não conseguiu ler ${nome.artigo} ${nome.o}. Tente de novo em instantes.`),
     };
   }
 
@@ -69,12 +97,13 @@ export async function lerContratoAnexado(
   return reading;
 }
 
-/** Versão subida do contrato deste lead (confere que é do lead e que veio de upload). */
-async function loadContractUploadVersion(
+/** Versão subida do documento deste lead (confere que é do lead e que veio de upload). */
+async function loadUploadVersion(
   supabase: AdminClient,
-  params: { oportunidadeId: string; versionId: string },
+  params: { oportunidadeId: string; versionId: string; tipo: DocumentoArquivoTipo },
 ): Promise<{ id: string; filePath: string; contentType: string; originalFilename: string } | null> {
-  const template = await loadDefaultContratoTemplate(supabase);
+  const template =
+    params.tipo === "proposta" ? await loadDefaultDocumentTemplate(supabase) : await loadDefaultContratoTemplate(supabase);
   if (!template) return null;
   const { data: instance } = await supabase
     .from("document_instances")

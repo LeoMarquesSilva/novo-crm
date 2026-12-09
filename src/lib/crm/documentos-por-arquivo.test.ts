@@ -5,6 +5,7 @@ import {
   isDocumentBuildersEnabled,
   isDocumentUploadMode,
   isDocumentoArquivoSnapshot,
+  isEscopoPelasAreasEnabled,
 } from "./documentos-por-arquivo";
 
 describe("proposta e contrato por arquivo", () => {
@@ -18,6 +19,17 @@ describe("proposta e contrato por arquivo", () => {
     vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", "1");
     expect(isDocumentBuildersEnabled()).toBe(true);
     expect(isDocumentUploadMode()).toBe(false);
+  });
+
+  it("escopo pelas áreas: desligado no modo por arquivo; volta pela variável ou com os montadores", () => {
+    vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", "");
+    vi.stubEnv("NEXT_PUBLIC_CRM_ESCOPO_PELAS_AREAS", "");
+    expect(isEscopoPelasAreasEnabled()).toBe(false);
+    vi.stubEnv("NEXT_PUBLIC_CRM_ESCOPO_PELAS_AREAS", "1");
+    expect(isEscopoPelasAreasEnabled()).toBe(true);
+    vi.stubEnv("NEXT_PUBLIC_CRM_ESCOPO_PELAS_AREAS", "");
+    vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", "1");
+    expect(isEscopoPelasAreasEnabled()).toBe(true);
   });
 
   it("aceita só Word (.docx) e PDF", () => {

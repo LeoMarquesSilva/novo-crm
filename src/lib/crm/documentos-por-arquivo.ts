@@ -23,6 +23,17 @@ export function isDocumentUploadMode(): boolean {
   return !isDocumentBuildersEnabled();
 }
 
+/**
+ * Escopo e honorários escritos pelas áreas na aba Proposta, com aviso aos gestores (09/12/2026:
+ * desligado, como o montador do contrato — o código fica). Desligado, o responsável do lead combina o
+ * escopo com as áreas por fora, como no CRM antigo, monta a proposta e a anexa; a IA lê a proposta e
+ * preenche os dados das etapas seguintes. `NEXT_PUBLIC_CRM_ESCOPO_PELAS_AREAS=1` religa; com os
+ * montadores ligados, o escopo pelas áreas volta junto (o editor da proposta depende dele).
+ */
+export function isEscopoPelasAreasEnabled(): boolean {
+  return isDocumentBuildersEnabled() || process.env.NEXT_PUBLIC_CRM_ESCOPO_PELAS_AREAS === "1";
+}
+
 export type DocumentoArquivoTipo = "proposta" | "contrato";
 
 /**

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { CalendarDays, Clock, MapPin } from "lucide-react";
 
+import { isEscopoPelasAreasEnabled } from "@/lib/crm/documentos-por-arquivo";
 import { proximoPassoDaEtapa } from "@/lib/crm/proximo-passo-etapa";
 import { saoPauloDateYmd } from "@/lib/format-datetime";
 import { ProximoPassoFaixa, type PessoaFoto } from "./contrato-arquivo-paineis";
@@ -42,6 +43,7 @@ export function LeadProximoPassoEtapa({
     },
     hojeYmd: saoPauloDateYmd(),
     tempoNaEtapa: lead.lifecycleTimeline.summary.currentEtapaDurationLabel,
+    escopoPelasAreas: isEscopoPelasAreasEnabled(),
   });
   if (!proximo) return null;
 

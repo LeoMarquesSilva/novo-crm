@@ -104,6 +104,8 @@ export function buildPedidoContratoDefaults(params: {
   areasTexto: Array<{ area: string; textoLivre: string; investimentoLivre: string }>;
   /** Decisor do cadastro do lead: sugestão de quem assina quando o ponto focal está vazio. */
   decisor?: { nome: string; email: string } | null;
+  /** Índice de reajuste que a IA leu da proposta anexada ("IPCA", "IGP-M"…): vale sem reajuste gravado. */
+  reajusteDaProposta?: string | null;
 }): Omit<PedidoContratoInput, "reajusteIndice"> & { reajusteIndice: ContractAdjustmentIndex | "" } {
   // Campo do funil gravado prevalece; sem ele, a cópia guardada no pedido.
   const copia = params.gravado?.campos ?? {};
@@ -132,7 +134,7 @@ export function buildPedidoContratoDefaults(params: {
     objeto: f.cc_objeto?.trim() ? f.cc_objeto : (f.cp_objeto_proposta ?? ""),
     gestorContratoId: /^[0-9a-f-]{36}$/i.test(f.cp_gestor_contrato ?? "") ? f.cp_gestor_contrato! : null,
     primeiroVencimento: /^\d{4}-\d{2}-\d{2}$/.test(primeiroVencimento) ? primeiroVencimento : "",
-    reajusteIndice: params.adjustment?.index ?? "",
+    reajusteIndice: params.adjustment?.index ?? indiceDeReajuste(params.reajusteDaProposta) ?? "",
     reajustePeriodicidade: params.adjustment?.periodMonths ?? 12,
     vigencia: params.gravado?.vigencia ?? "",
     signatarioNome: params.gravado?.signatarioNome || focalNome || decisorNome,
@@ -140,6 +142,17 @@ export function buildPedidoContratoDefaults(params: {
     observacoes: params.gravado?.observacoes ?? "",
     prazo: /^\d{4}-\d{2}-\d{2}$/.test(prazo) ? prazo : "",
   };
+}
+
+/** "IGPM", "igp-m", "ipca"… → índice do CRM, ou `null` quando não é um dos índices aceitos ("IPCA-E" fica de fora). */
+export function indiceDeReajuste(raw: string | null | undefined): ContractAdjustmentIndex | null {
+  const t = (raw ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (!t) return null;
+  if (t === "IPCA") return "IPCA";
+  if (t === "IGPM") return "IGP-M";
+  if (t === "INPC") return "INPC";
+  if (t.startsWith("SEMREAJUSTE") || t === "NENHUM") return "Sem reajuste";
+  return null;
 }
 
 /** Texto da tarefa de revisão (aparece no cartão e no aviso da equipe de contratos). */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPedidoContratoDefaults,
+  indiceDeReajuste,
   parsePedidoContratoGravado,
   pedidoContratoSchema,
   pedidoObservacaoResumo,
@@ -62,6 +63,19 @@ describe("pedido do contrato", () => {
     // Outra pessoa: não mistura o e-mail do decisor.
     const outra = buildPedidoContratoDefaults({ ...base, fieldByCode: { cp_nome_focal: "Maria" }, decisor });
     expect(outra).toMatchObject({ signatarioNome: "Maria", signatarioEmail: "" });
+  });
+
+  it("reajuste lido da proposta vale quando não há reajuste gravado", () => {
+    const base = { fieldByCode: {}, gravado: null, areasTexto: [] };
+    expect(buildPedidoContratoDefaults({ ...base, adjustment: null, reajusteDaProposta: "IGPM" }).reajusteIndice).toBe("IGP-M");
+    expect(
+      buildPedidoContratoDefaults({ ...base, adjustment: { index: "IPCA", periodMonths: 12 }, reajusteDaProposta: "INPC" })
+        .reajusteIndice,
+    ).toBe("IPCA");
+    expect(buildPedidoContratoDefaults({ ...base, adjustment: null, reajusteDaProposta: "IPCA-E" }).reajusteIndice).toBe("");
+    expect(indiceDeReajuste("igp-m")).toBe("IGP-M");
+    expect(indiceDeReajuste("Sem reajuste")).toBe("Sem reajuste");
+    expect(indiceDeReajuste("")).toBeNull();
   });
 
   it("o que já foi gravado prevalece sobre a sugestão", () => {

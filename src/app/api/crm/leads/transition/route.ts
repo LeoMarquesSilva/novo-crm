@@ -33,6 +33,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { saoPauloMidnightIso } from "@/lib/format-datetime";
 import type { Database } from "@/lib/supabase/database.types";
 import { syncPropostaEscopoSolicitacoesForOportunidade } from "@/lib/crm/proposta-escopo-solicitacoes";
+import { isEscopoPelasAreasEnabled } from "@/lib/crm/documentos-por-arquivo";
 import {
   allDueReviewTasksApprovedForCycle,
   countDuePptDocuments,
@@ -617,7 +618,10 @@ export async function POST(request: Request) {
       }
     }
 
-    const blockingCustom = listBlockingCustomFields(defs, mergedFormValues);
+    // Data limite é o prazo das áreas: sem o escopo pelas áreas (09/12/2026), não barra a etapa.
+    const blockingCustom = listBlockingCustomFields(defs, mergedFormValues).filter(
+      (field) => isEscopoPelasAreasEnabled() || field.field_code !== "cp_prazo_entrega",
+    );
     if (blockingCustom.length > 0) {
       return NextResponse.json(
         {
@@ -819,7 +823,8 @@ export async function POST(request: Request) {
       });
     }
 
-    if (nextStage === "confeccao_proposta" && pipeline === "vendas") {
+    // Escopo pelas áreas desligado (09/12/2026): ninguém é avisado; o responsável anexa a proposta.
+    if (nextStage === "confeccao_proposta" && pipeline === "vendas" && isEscopoPelasAreasEnabled()) {
       const raw = mergedFormValues["cp_areas_objeto"];
       const areasStr = Array.isArray(raw)
         ? raw.map(String).filter(Boolean).join(", ")

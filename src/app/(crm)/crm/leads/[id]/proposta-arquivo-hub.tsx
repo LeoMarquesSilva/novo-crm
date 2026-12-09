@@ -11,7 +11,7 @@ import { CrmUserLabel } from "@/components/crm/crm-user-label";
 import { Button } from "@/components/ui/button";
 import { useCrmActor } from "@/components/crm/crm-session-context";
 import { canPerformLeadAction } from "@/lib/auth/crm-access-policy";
-import { PROPOSTA_ARQUIVO_DADOS_CODES } from "@/lib/crm/documentos-por-arquivo";
+import { isEscopoPelasAreasEnabled, PROPOSTA_ARQUIVO_DADOS_CODES } from "@/lib/crm/documentos-por-arquivo";
 import {
   fetchDocumentoArquivoVersoes,
   type DocumentoArquivoVersaoView,
@@ -21,6 +21,8 @@ import type { LeadDetailData, LeadDetailViewer } from "./page";
 import { LeadDetailFieldEditor, pipelineFieldToEditorProps } from "./lead-detail-field-editor";
 import { PropostaEscopoAreaCoordenacao } from "./proposta-escopo-area-coordenacao";
 import { PropostaEscopoLivre } from "./proposta-escopo-livre";
+import { PropostaLeituraIa, type PreenchimentoDaLeitura } from "./proposta-leitura-ia";
+import { parseContratoLeituraIa, type ContratoLeituraIa } from "@/lib/crm/contrato-arquivo/leitura-ia-view";
 
 /**
  * Aba Proposta com os montadores inativos (03/12/2026): escopo por área em texto livre (avisos
@@ -45,11 +47,54 @@ export function PropostaArquivoHub({
   const propostaAberta = !bloqueada && (isProposalStage || lead.etapa === "proposta_enviada");
   const canManage = actor ? canPerformLeadAction(actor, { action: "proposal.manage" }) : false;
   const dadosEditaveis = propostaAberta && canManage;
+  /** Escopo e honorários escritos pelas áreas (desligado por padrão desde 09/12/2026). */
+  const escopoPelasAreas = isEscopoPelasAreasEnabled();
   const [versions, setVersions] = useState<DocumentoArquivoVersaoView[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [usandoDecisor, setUsandoDecisor] = useState(false);
   const [decisorErro, setDecisorErro] = useState<string | null>(null);
+  /** Versão que a IA está lendo agora; erro da chamada; o que a última leitura preencheu. */
+  const [lendoId, setLendoId] = useState<string | null>(null);
+  const [leituraErro, setLeituraErro] = useState<string | null>(null);
+  const [preenchimento, setPreenchimento] = useState<PreenchimentoDaLeitura | null>(null);
+
+  // A IA lê a proposta anexada e preenche os campos vazios do lead (09/12/2026).
+  const lerComIa = useCallback(
+    async (versionId: string) => {
+      setLendoId(versionId);
+      setLeituraErro(null);
+      setPreenchimento(null);
+      try {
+        const res = await fetch(`/api/crm/leads/${encodeURIComponent(lead.id)}/proposta/leitura-ia`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ versionId }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          error?: string;
+          leitura?: ContratoLeituraIa;
+          preenchidos?: string[];
+          mantidos?: string[];
+        };
+        if (!res.ok || !json.ok || !json.leitura) throw new Error(json.error ?? "Não foi possível ler a proposta.");
+        const leitura = json.leitura;
+        setVersions((current) =>
+          current
+            ? current.map((v) => (v.id === versionId && v.upload ? { ...v, upload: { ...v.upload, aiReading: leitura } } : v))
+            : current,
+        );
+        setPreenchimento({ preenchidos: json.preenchidos ?? [], mantidos: json.mantidos ?? [] });
+        if (json.preenchidos?.length) router.refresh();
+      } catch (e) {
+        setLeituraErro(e instanceof Error ? e.message : "Não foi possível ler a proposta.");
+      } finally {
+        setLendoId(null);
+      }
+    },
+    [lead.id, router],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -72,6 +117,8 @@ export function PropostaArquivoHub({
   // Só leitura e tudo vazio (ex.: lead do RD): a seção não acrescenta nada.
   const mostrarDados = dadosFields.length > 0 && (dadosEditaveis || dadosFields.some((f) => f.value.trim()));
   const latest = versions?.[0] ?? null;
+  const latestUpload = latest?.upload ? latest : null;
+  const leituraIa = latestUpload ? parseContratoLeituraIa(latestUpload.upload?.aiReading) : null;
 
   // Ponto focal vazio e decisor no cadastro: um clique copia nome, e-mail e telefone (teste de
   // usabilidade de 08/12/2026: o decisor tinha de ser digitado de novo).
@@ -114,9 +161,13 @@ export function PropostaArquivoHub({
       <DocumentBuilderHubHeader
         title="Proposta"
         description={
-          isProposalStage && !bloqueada
-            ? "Cada área escreve aqui o escopo e os honorários. Com tudo pronto, monte a proposta no Word e anexe o arquivo: é ele que libera a passagem para Proposta Enviada."
-            : "Escopo escrito pelas áreas e arquivos da proposta anexados nesta negociação."
+          !escopoPelasAreas
+            ? isProposalStage && !bloqueada
+              ? "Combine o escopo com as áreas, monte a proposta no Word e anexe o arquivo aqui. A IA lê a proposta e preenche os dados do contrato; o arquivo libera a passagem para Proposta Enviada."
+              : "Proposta anexada nesta negociação e os dados que a IA leu dela."
+            : isProposalStage && !bloqueada
+              ? "Cada área escreve aqui o escopo e os honorários. Com tudo pronto, monte a proposta no Word e anexe o arquivo: é ele que libera a passagem para Proposta Enviada."
+              : "Escopo escrito pelas áreas e arquivos da proposta anexados nesta negociação."
         }
       />
 
@@ -131,7 +182,8 @@ export function PropostaArquivoHub({
       ) : null}
 
       <div className="space-y-6 px-5 py-5 sm:px-6">
-        {/* ── Escopo por área ── */}
+        {/* ── Escopo por área (só com o escopo pelas áreas ligado) ── */}
+        {escopoPelasAreas ? (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <ListChecks className="size-4 text-muted-foreground" aria-hidden />
@@ -156,6 +208,87 @@ export function PropostaArquivoHub({
             readOnly={!isProposalStage || bloqueada}
           />
         </div>
+        ) : null}
+
+        {/* ── Arquivo da proposta ── */}
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <FileText className="size-4 text-muted-foreground" aria-hidden />
+            <h3 className="text-sm font-semibold text-foreground">Arquivo da proposta</h3>
+          </div>
+
+          {propostaAberta ? (
+            <DocumentoArquivoUploader
+              leadId={lead.id}
+              tipo="proposta"
+              title={latest ? "Anexar nova versão da proposta" : "Anexar a proposta"}
+              description="Word (.docx) ou PDF, até 25 MB. A versão mais recente é a que vale."
+              disabled={!canManage}
+              disabledReason="Quem anexa a proposta é o comercial."
+              onUploaded={(version) => {
+                setVersions((current) => [version, ...(current ?? [])]);
+                // Recarrega para vir a foto de quem anexou e manda a IA ler a proposta.
+                void load().then(() => lerComIa(version.id));
+                setNotice(
+                  `Proposta v${version.version_number} anexada${
+                    isProposalStage ? ". A IA está lendo; já dá para avançar o lead para Proposta Enviada." : "."
+                  }`,
+                );
+                router.refresh();
+              }}
+            />
+          ) : null}
+
+          {notice ? (
+            <p
+              role="status"
+              className="flex items-center gap-2 rounded-(--radius-v2-md) border border-success-border bg-success-bg px-3 py-2 text-sm font-medium text-success-text"
+            >
+              <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+              {notice}
+            </p>
+          ) : null}
+
+          {loadError ? (
+            <p className="flex items-center gap-2 text-sm text-danger-text">
+              <TriangleAlert className="size-4 shrink-0" aria-hidden />
+              {loadError}
+            </p>
+          ) : versions === null ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+              Carregando os arquivos…
+            </p>
+          ) : versions.length > 0 ? (
+            <div>
+              <div className="mb-2 flex items-center gap-2">
+                <History className="size-4 text-muted-foreground" aria-hidden />
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Versões · última em {formatDateTimeMinutesBr(versions[0]!.generated_at)}
+                </p>
+              </div>
+              <DocumentoVersoesLista leadId={lead.id} versions={versions} />
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {isProposalStage && !bloqueada
+                ? "Nenhum arquivo anexado ainda. Sem a proposta anexada, o lead não avança para Proposta Enviada."
+                : "Nenhuma proposta foi anexada no CRM nesta negociação."}
+            </p>
+          )}
+        </div>
+
+        {/* ── O que a IA leu da proposta ── */}
+        {latestUpload ? (
+          <PropostaLeituraIa
+            leitura={leituraIa}
+            lendo={lendoId === latestUpload.id}
+            erro={leituraErro}
+            preenchimento={preenchimento}
+            podeLer={canManage && !bloqueada}
+            onLer={() => void lerComIa(latestUpload.id)}
+          />
+        ) : null}
 
         {/* ── Dados que seguem para o contrato ── */}
         {mostrarDados ? (
@@ -222,74 +355,6 @@ export function PropostaArquivoHub({
             </div>
           </div>
         ) : null}
-
-        {/* ── Arquivo da proposta ── */}
-        <div className="space-y-3">
-          <div className="flex items-center gap-2">
-            <FileText className="size-4 text-muted-foreground" aria-hidden />
-            <h3 className="text-sm font-semibold text-foreground">Arquivo da proposta</h3>
-          </div>
-
-          {propostaAberta ? (
-            <DocumentoArquivoUploader
-              leadId={lead.id}
-              tipo="proposta"
-              title={latest ? "Anexar nova versão da proposta" : "Anexar a proposta"}
-              description="Word (.docx) ou PDF, até 25 MB. A versão mais recente é a que vale."
-              disabled={!canManage}
-              disabledReason="Quem anexa a proposta é o comercial."
-              onUploaded={(version) => {
-                setVersions((current) => [version, ...(current ?? [])]);
-                // Recarrega para vir a foto de quem anexou.
-                void load();
-                setNotice(
-                  `Proposta v${version.version_number} anexada${
-                    isProposalStage ? ". Já dá para avançar o lead para Proposta Enviada." : "."
-                  }`,
-                );
-                router.refresh();
-              }}
-            />
-          ) : null}
-
-          {notice ? (
-            <p
-              role="status"
-              className="flex items-center gap-2 rounded-(--radius-v2-md) border border-success-border bg-success-bg px-3 py-2 text-sm font-medium text-success-text"
-            >
-              <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-              {notice}
-            </p>
-          ) : null}
-
-          {loadError ? (
-            <p className="flex items-center gap-2 text-sm text-danger-text">
-              <TriangleAlert className="size-4 shrink-0" aria-hidden />
-              {loadError}
-            </p>
-          ) : versions === null ? (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" aria-hidden />
-              Carregando os arquivos…
-            </p>
-          ) : versions.length > 0 ? (
-            <div>
-              <div className="mb-2 flex items-center gap-2">
-                <History className="size-4 text-muted-foreground" aria-hidden />
-                <p className="text-xs font-semibold text-muted-foreground">
-                  Versões · última em {formatDateTimeMinutesBr(versions[0]!.generated_at)}
-                </p>
-              </div>
-              <DocumentoVersoesLista leadId={lead.id} versions={versions} />
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {isProposalStage && !bloqueada
-                ? "Nenhum arquivo anexado ainda. Sem a proposta anexada, o lead não avança para Proposta Enviada."
-                : "Nenhuma proposta foi anexada no CRM nesta negociação."}
-            </p>
-          )}
-        </div>
       </div>
     </section>
   );

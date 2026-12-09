@@ -22,6 +22,7 @@ import { maskCpfCnpj, maskDocument } from "@/lib/crm/br-document-mask";
 import { isValidCpfOrCnpj } from "@/lib/crm/rd-migration/documents";
 import { trocarPrincipal } from "@/lib/crm/proposta-contratantes";
 import { PROPOSAL_SCOPE_OPTIONS } from "@/lib/crm/proposta-scope-options";
+import { isEscopoPelasAreasEnabled } from "@/lib/crm/documentos-por-arquivo";
 import {
   extractTiposByAreaFromEscopoJson,
   mergeEscopoJsonWithAreaTipos,
@@ -79,6 +80,8 @@ export function ConfeccaoReuniaoModalSection({
   disabled,
   gestoresPorArea,
 }: ConfeccaoReuniaoModalSectionProps) {
+  /** Escopo e honorários escritos pelas áreas (desligado por padrão desde 09/12/2026). */
+  const escopoPelasAreas = isEscopoPelasAreasEnabled();
   const [cepLoading, setCepLoading] = useState(false);
   const [cepError, setCepError] = useState<string | null>(null);
   // Rótulos ligados aos campos (leitor de tela e clique no rótulo): antes o endereço não tinha.
@@ -486,15 +489,22 @@ export function ConfeccaoReuniaoModalSection({
 
       <SectionCard
         icon={Target}
-        title="Áreas e prazo"
-        subtitle="Marque as áreas que participam da proposta e a data limite para cada uma escrever a sua parte."
+        title={escopoPelasAreas ? "Áreas e prazo" : "Áreas da proposta"}
+        subtitle={
+          escopoPelasAreas
+            ? "Marque as áreas que participam da proposta e a data limite para cada uma escrever a sua parte."
+            : "Marque as áreas que entram na proposta."
+        }
       >
         {/* Só as áreas (09/12/2026, a pedido do usuário): sem os tipos de escopo do catálogo, em nenhum
-            modo. A área escreve o escopo e os honorários depois, na aba Proposta. */}
+            modo. Com o escopo pelas áreas desligado (padrão), ninguém é avisado: o responsável combina o
+            escopo com as áreas por fora, anexa a proposta e a IA lê os dados. */}
         <div className="space-y-2">
           <Label className="text-xs font-medium text-[#111827]">Áreas da proposta *</Label>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            O gestor de cada área marcada recebe o aviso e escreve o escopo e os honorários na aba Proposta.
+            {escopoPelasAreas
+              ? "O gestor de cada área marcada recebe o aviso e escreve o escopo e os honorários na aba Proposta."
+              : "O escopo e os honorários vêm da proposta que você anexar na próxima etapa: a IA lê o arquivo e preenche os dados do contrato."}
           </p>
           <div className="space-y-3">
             {PROPOSAL_SCOPE_OPTIONS.map((opt) => (
@@ -506,7 +516,7 @@ export function ConfeccaoReuniaoModalSection({
                 tipoIds={[]}
                 disabled={disabled}
                 semTipos
-                gestor={gestoresPorArea ? (gestoresPorArea[opt] ?? null) : undefined}
+                gestor={escopoPelasAreas && gestoresPorArea ? (gestoresPorArea[opt] ?? null) : undefined}
                 onToggleArea={() => toggleArea(opt)}
                 onTipoIdsChange={() => undefined}
               />
@@ -514,7 +524,8 @@ export function ConfeccaoReuniaoModalSection({
           </div>
         </div>
 
-        <div className="space-y-1.5">
+        {escopoPelasAreas ? (
+          <div className="space-y-1.5">
           <Label htmlFor={idEndereco("prazo-escopo")} className="text-xs font-medium text-[#111827]">
             Data limite de preenchimento *
           </Label>
@@ -529,7 +540,8 @@ export function ConfeccaoReuniaoModalSection({
           <p id={idEndereco("prazo-escopo-dica")} className="text-xs text-muted-foreground">
             É o prazo que cada área recebe no aviso para escrever o escopo (até as 23:59 desse dia).
           </p>
-        </div>
+          </div>
+        ) : null}
       </SectionCard>
     </div>
   );

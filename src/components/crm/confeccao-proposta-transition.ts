@@ -13,7 +13,7 @@ import {
   parsePropostaEmpresasJson,
   type EmpresaIntakeRow,
 } from "@/lib/crm/proposta-empresas";
-import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
+import { isDocumentUploadMode, isEscopoPelasAreasEnabled } from "@/lib/crm/documentos-por-arquivo";
 import { comContratantesPadrao } from "@/lib/crm/proposta-contratantes";
 import {
   extractTiposByAreaFromEscopoJson,
@@ -114,7 +114,8 @@ export function validateReuniaoConfeccaoValues(params: {
   }
   // Só as áreas (09/12/2026, a pedido do usuário): a janela não pede mais tipo de escopo do catálogo,
   // em nenhum modo. Quem escreve o escopo é a área, na aba Proposta.
-  if (!String(customValues.cp_prazo_entrega ?? "").trim()) {
+  // A data limite é o prazo das áreas para escrever o escopo: sem o escopo pelas áreas, não se pede.
+  if (isEscopoPelasAreasEnabled() && !String(customValues.cp_prazo_entrega ?? "").trim()) {
     return "Informe a data limite de preenchimento.";
   }
   if (empresasIntake.length === 0) {
