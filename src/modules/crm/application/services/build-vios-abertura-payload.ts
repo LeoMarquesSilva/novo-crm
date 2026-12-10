@@ -20,18 +20,22 @@ export const VIOS_ABERTURA_PADRAO = {
   responsavelPasta: "Ligia Gilberti Lopes",
 } as const;
 
-/** Tipos de tarefa do catálogo do VIOS para pasta de Atendimento/Comercial (etapa e etiqueta). */
+/**
+ * Tipos de tarefa do catálogo do VIOS para pasta de Atendimento/Comercial (etapa e etiqueta). Os da due diligence
+ * (396 e 397), não os genéricos ENVIAR 708 e Protocolo 595: com eles o nome da due só aparecia na descrição
+ * (pedido do Leo e do Samuel no teste do CRM de 09/12/2026). Nenhum dos dois cria tarefa pelo fluxo do VIOS.
+ */
 export const VIOS_TAREFAS = {
   enviar: {
-    tarefa: "ENVIAR",
-    tarefa_id: "708",
+    tarefa: "ENVIAR DUE DILLIGENCE PROSPECT",
+    tarefa_id: "396",
     tipo: "Enviar",
     etiqueta_id: "1",
     titulo: "ENVIAR DUE DILLIGENCE PROSPECT",
   },
   protocolo: {
-    tarefa: "Protocolo",
-    tarefa_id: "595",
+    tarefa: "PROTOCOLO DUE DILLIGENCE PROSPECT",
+    tarefa_id: "397",
     tipo: "Protocolo",
     etiqueta_id: "3",
     titulo: "PROTOCOLO DUE DILLIGENCE PROSPECT",

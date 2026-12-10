@@ -68,12 +68,12 @@ describe("buildViosAberturaPedido", () => {
 
     // Um ENVIAR por responsável (dia do cadastro) e um Protocolo com todos (entrega). A ciência da abertura o VIOS cria.
     expect(pedido.tarefas.map((t) => [t.tarefa, t.tarefa_id, t.etiqueta_id, t.data, t.responsavel])).toEqual([
-      ["ENVIAR", "708", "1", "13/11/2026", ["Giancarlo Murta Zotini"]],
-      ["ENVIAR", "708", "1", "13/11/2026", ["Daniel Pressatto Fernandes"]],
-      ["ENVIAR", "708", "1", "13/11/2026", ["Francisco de Assis Barbosa Campos Zanin"]],
+      ["ENVIAR DUE DILLIGENCE PROSPECT", "396", "1", "13/11/2026", ["Giancarlo Murta Zotini"]],
+      ["ENVIAR DUE DILLIGENCE PROSPECT", "396", "1", "13/11/2026", ["Daniel Pressatto Fernandes"]],
+      ["ENVIAR DUE DILLIGENCE PROSPECT", "396", "1", "13/11/2026", ["Francisco de Assis Barbosa Campos Zanin"]],
       [
-        "Protocolo",
-        "595",
+        "PROTOCOLO DUE DILLIGENCE PROSPECT",
+        "397",
         "3",
         "20/11/2026",
         ["Giancarlo Murta Zotini", "Daniel Pressatto Fernandes", "Francisco de Assis Barbosa Campos Zanin"],
@@ -120,18 +120,18 @@ describe("buildViosAberturaPedido", () => {
       }),
     );
     if (!r.ok) throw new Error(r.motivo);
-    expect(r.pedido.tarefas.filter((t) => t.tarefa === "ENVIAR")).toHaveLength(1);
+    expect(r.pedido.tarefas.filter((t) => t.tarefa === "ENVIAR DUE DILLIGENCE PROSPECT")).toHaveLength(1);
     expect(r.pedido.tarefas[0]!.observacao).toContain("Responsável: Leonardo Marques Silva (Cível, Trabalhista)");
-    expect(r.pedido.tarefas.find((t) => t.tarefa === "Protocolo")!.responsavel).toEqual(["Leonardo Marques Silva"]);
+    expect(r.pedido.tarefas.find((t) => t.tarefa === "PROTOCOLO DUE DILLIGENCE PROSPECT")!.responsavel).toEqual(["Leonardo Marques Silva"]);
   });
 
   it("cada ENVIAR tem texto único (o VIOS recusa duas tarefas abertas com a mesma descrição na pasta)", () => {
     const r = buildViosAberturaPedido(entrada());
     if (!r.ok) throw new Error(r.motivo);
-    const textos = r.pedido.tarefas.filter((t) => t.tarefa === "ENVIAR").map((t) => t.observacao);
+    const textos = r.pedido.tarefas.filter((t) => t.tarefa === "ENVIAR DUE DILLIGENCE PROSPECT").map((t) => t.observacao);
     expect(textos).toHaveLength(3);
     expect(new Set(textos).size).toBe(3);
-    expect(r.pedido.tarefas.find((t) => t.tarefa === "Protocolo")!.observacao).not.toContain("Responsável:");
+    expect(r.pedido.tarefas.find((t) => t.tarefa === "PROTOCOLO DUE DILLIGENCE PROSPECT")!.observacao).not.toContain("Responsável:");
   });
 
   it("área sem responsável vira aviso; sem nenhum, só a pasta (sem tarefas)", () => {

@@ -119,7 +119,7 @@ describe("solicitarAberturaVios", () => {
     expect(pedido.cliente).toMatchObject({ tipo_pessoa: "PJ", nome: "ACME Ltda", cpf_cnpj: "11222333000181" });
     expect(pedido.envolvidos).toEqual([{ nome: "Bruno Di Salvo", cpf_cnpj: "21699326827", tipo_parte: "Cliente" }]);
     // Nome do RH pelo local-part do login (bpplaw × bismarchipires); sem par no RH, fica o do CRM.
-    expect(pedido.tarefas.find((t) => t.tarefa === "Protocolo")!.responsavel).toEqual([
+    expect(pedido.tarefas.find((t) => t.tarefa === "PROTOCOLO DUE DILLIGENCE PROSPECT")!.responsavel).toEqual([
       "Giancarlo Murta Zotini",
       "Daniel Pressatto Fernandes",
     ]);
