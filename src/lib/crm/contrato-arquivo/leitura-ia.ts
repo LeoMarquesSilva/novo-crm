@@ -9,6 +9,7 @@ import { logServerError, publicErrorMessage } from "@/lib/http/api-errors";
 import { extractDocumentText } from "@/lib/scope-import/text-extraction";
 import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { ContratoLeituraIa } from "./leitura-ia-view";
+import { extrairDetalhesDaProposta } from "@/lib/crm/proposta-arquivo/detalhes-ia";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 
@@ -76,12 +77,25 @@ async function lerDocumentoAnexado(
       };
     } else {
       const body = stripD4SignCertificate(extracted.text).body;
-      const ai = await extractContractFromText(version.originalFilename, body, { timeoutMs: LEITURA_IA_TIMEOUT_MS });
+      // Proposta: a leitura própria (serviços, objeto completo, vigência, pagamento) roda junto; se ela
+      // falhar, fica o que o leitor de contratos trouxe.
+      const [ai, detalhesProposta] = await Promise.all([
+        extractContractFromText(version.originalFilename, body, { timeoutMs: LEITURA_IA_TIMEOUT_MS }),
+        params.tipo === "proposta"
+          ? extrairDetalhesDaProposta(version.originalFilename, body, { timeoutMs: LEITURA_IA_TIMEOUT_MS }).catch(
+              (error) => {
+                logServerError("proposta-arquivo/detalhes-ia", error, { versionId: params.versionId });
+                return null;
+              },
+            )
+          : Promise.resolve(null),
+      ]);
       reading = {
         status: "read",
         readAt: new Date().toISOString(),
         model: ai.model,
         extraction: ai.data as ContractImportExtraction,
+        ...(params.tipo === "proposta" ? { detalhesProposta } : {}),
       };
     }
   } catch (error) {

@@ -6,6 +6,11 @@ const NOT_CONFIGURED = "WhatsApp não configurado no servidor.";
 interface SendTextInput {
   destination: string;
   text: string;
+  /**
+   * Números marcados (menção) no grupo: cada um precisa aparecer no texto como "@<número>", igual
+   * (ver `mencaoWhatsapp` em `src/lib/crm/whatsapp/mencoes.ts`).
+   */
+  mentioned?: string[];
 }
 
 interface EvolutionApiResponse {
@@ -40,6 +45,12 @@ export function applyWhatsappRedirect(destination: string, text: string): SendTe
   const redirect = process.env.WHATSAPP_REDIRECT_TO?.trim();
   if (!redirect) return { destination, text };
   return { destination: redirect, text: `[TESTE · destino original: ${destination}]\n${text}` };
+}
+
+/** Com `WHATSAPP_REDIRECT_TO` ninguém é marcado: o teste não chama os colegas. */
+function mentionedForSend(mentioned: string[] | undefined): string[] {
+  if (process.env.WHATSAPP_REDIRECT_TO?.trim()) return [];
+  return [...new Set((mentioned ?? []).filter(Boolean))];
 }
 
 /**
@@ -140,6 +151,7 @@ export class EvolutionWhatsappConnector {
   async sendText(input: SendTextInput) {
     this.assertConfig();
     const { destination, text } = applyWhatsappRedirect(input.destination, input.text);
+    const mentioned = mentionedForSend(input.mentioned);
     const response = await fetchWithTimeout(
       `${this.instanceBaseUrl}/message/sendText/${encodeURIComponent(this.instance)}`,
       {
@@ -151,6 +163,7 @@ export class EvolutionWhatsappConnector {
         body: stringifyJsonAscii({
           number: destination,
           text,
+          ...(mentioned.length ? { mentioned } : {}),
         }),
       },
     );

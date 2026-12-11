@@ -71,7 +71,7 @@ export function proximoPassoDaEtapa(input: ProximoPassoEtapaInput): ProximoPasso
       tom: "espera",
       quem: "comercial",
       titulo: "Aguardando a resposta do cliente",
-      texto: `${ha}Aceitou: use "Cliente aceitou a proposta", no topo, e o lead vai para Elaboração do Contrato. Recusou: use "Marcar perda".`,
+      texto: `${ha}Aceitou: use "Avançar para Elaboração do Contrato", no topo${input.escopoPelasAreas ? "" : ": abre o pedido do contrato, já preenchido pela IA com o que leu da proposta"}. Recusou: use "Marcar perda".`,
       acao: null,
     };
   }

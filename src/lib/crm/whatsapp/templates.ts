@@ -167,6 +167,12 @@ export const WHATSAPP_TEMPLATE_DEFS: Record<WhatsappTemplateKey, WhatsappTemplat
         example: "- *Tipo:* Indicação\n- *Indicação:* Outros parceiros\n- *Nome da indicação:* CAIO CIRINO",
       },
       { name: "prazo_due", description: "Prazo de entrega da base", example: "26/10/2026 às 18:00" },
+      {
+        name: "responsaveis",
+        description:
+          "Uma linha por área com quem faz o levantamento, marcado no grupo (@) quando o CRM acha o celular na ficha cadastral do ORQESTRAI",
+        example: "- *Cível:* @Giancarlo Zotini\n- *Trabalhista:* @Daniel Pressatto Fernandes\n- *Recuperação de Créditos:* sem responsável",
+      },
       LEAD_AREAS,
       ...LEAD_REUNIAO,
       ...LEAD_CAPTADOR,
@@ -187,7 +193,9 @@ export const WHATSAPP_TEMPLATE_DEFS: Record<WhatsappTemplateKey, WhatsappTemplat
       "",
       "*Due diligence*",
       "- *Prazo de entrega:* {{prazo_due}}",
-      "- *Áreas de análise:* {{areas}}",
+      "",
+      "*Levantamento por área*",
+      "{{responsaveis}}",
       "",
       ...LEAD_CORPO_FINAL,
       "",
@@ -237,8 +245,9 @@ export const WHATSAPP_TEMPLATE_DEFS: Record<WhatsappTemplateKey, WhatsappTemplat
       { name: "prazo", description: "Prazo da revisão", example: "27/10/2026 às 12:42" },
       {
         name: "areas",
-        description: "Uma linha por área com o responsável pela revisão",
-        example: "• Cível: Giancarlo Zotini\n• Trabalhista: Daniel Pressatto Fernandes\n• Recuperação de Créditos: sem responsável",
+        description:
+          "Uma linha por área com o responsável pela revisão, marcado no grupo (@) quando o CRM acha o celular na ficha cadastral do ORQESTRAI",
+        example: "• Cível: @Giancarlo Zotini\n• Trabalhista: @Daniel Pressatto Fernandes\n• Recuperação de Créditos: sem responsável",
       },
       {
         name: "avisos",
@@ -285,7 +294,7 @@ export const WHATSAPP_TEMPLATE_DEFS: Record<WhatsappTemplateKey, WhatsappTemplat
       "",
       "{{areas}}",
       "",
-      "*Próximo passo:* avançar para Due Diligence Finalizada e confirmar a reunião.",
+      "*Próximo passo:* avançar para Reunião e marcar a reunião com o cliente.",
       "{{link}}",
     ].join("\n"),
   },

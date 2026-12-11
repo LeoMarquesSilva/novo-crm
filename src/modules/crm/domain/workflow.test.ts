@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { canMoveToStage, getAllowedJourney } from "@/modules/crm/domain/workflow";
+import { canMoveToStage, etapaAtualDoFunil, getAllowedJourney } from "@/modules/crm/domain/workflow";
 
 describe("workflow journey", () => {
   it("includes due diligence stages when due is enabled", () => {
     const journey = getAllowedJourney(true);
     expect(journey).toContain("levantamento_dados");
-    expect(journey).toContain("due_diligence_finalizada");
+    // "Due Diligence Finalizada" saiu do funil (09/12/2026): da Revisão vai direto para Reunião.
+    expect(journey).not.toContain("due_diligence_finalizada");
+    expect(journey[journey.indexOf("revisao") + 1]).toBe("reuniao");
+  });
+
+  it("lead ainda gravado em Due Diligence Finalizada conta como Reunião", () => {
+    expect(etapaAtualDoFunil("due_diligence_finalizada")).toBe("reuniao");
+    expect(etapaAtualDoFunil("revisao")).toBe("revisao");
+    expect(
+      canMoveToStage({ currentStage: "due_diligence_finalizada", nextStage: "confeccao_proposta", hasDueDiligence: true }),
+    ).toBe(true);
+    expect(canMoveToStage({ currentStage: "revisao", nextStage: "reuniao", hasDueDiligence: true })).toBe(true);
+    expect(
+      canMoveToStage({ currentStage: "revisao", nextStage: "due_diligence_finalizada", hasDueDiligence: true }),
+    ).toBe(false);
   });
 
   it("skips due diligence block when disabled", () => {

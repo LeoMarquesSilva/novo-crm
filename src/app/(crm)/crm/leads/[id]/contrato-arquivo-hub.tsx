@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
-  FileSignature,
   FileText,
   History,
   Info,
@@ -18,27 +17,17 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { DateInputBr } from "@/components/ui/date-input-br";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select, SelectTrigger } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { CrmSelectContent, CrmSelectItem, CrmSelectValue } from "@/components/crm/crm-select";
 import { DocumentBuilderHubHeader, documentBuilderHubClass } from "@/components/crm/document-builder-chrome";
 import { ArquivoTipoIcone, IaSelo } from "@/components/crm/crm-marcas";
 import { CrmUserLabel } from "@/components/crm/crm-user-label";
 import { DocumentoArquivoUploader } from "@/components/crm/documento-arquivo-uploader";
 import { LeadDetailStageAdvance } from "@/components/crm/lead-detail-stage-advance";
+import {
+  PedidoContratoDialog,
+  rascunhoInicialDoPedido,
+  type PedidoForm,
+} from "@/components/crm/pedido-contrato-dialog";
 import { autorDaVersao, DocumentoVersoesLista, nomeDoArquivo } from "@/components/crm/documento-versoes-lista";
-import { AreaIconLabel } from "@/lib/crm/area-lucide-icon";
 import type { ContractAdjustmentIndex } from "@/lib/crm/contract-engine/types";
 import { caminhoDoContrato, prazoDoContrato, prazoRelativo, type PassoId } from "@/lib/crm/contrato-arquivo/caminho";
 import {
@@ -46,13 +35,8 @@ import {
   placarConferencia,
   type ContratoLeituraIa,
 } from "@/lib/crm/contrato-arquivo/leitura-ia-view";
-import {
-  PEDIDO_REAJUSTE_INDICES,
-  PEDIDO_REAJUSTE_PERIODOS,
-} from "@/lib/crm/contrato-arquivo/pedido";
 import type { ContratoArquivoVersao, PedidoContratoView } from "@/lib/crm/contrato-arquivo/pedido-server";
 import { formatDateTimeMinutesBr, formatDateYmdBr, parseDateOnlyInput, saoPauloDateYmd } from "@/lib/format-datetime";
-import { dialogSelectOutsideHandlers } from "@/lib/ui/base-ui-select-dialog";
 import { cn } from "@/lib/utils";
 import type { DocumentoArquivoVersaoView } from "@/lib/crm/upload-documento-arquivo";
 import {
@@ -66,9 +50,9 @@ import {
   type PessoaFoto,
 } from "./contrato-arquivo-paineis";
 import { D4SignSendSection } from "./contrato-document-builder";
+import { ContratoPosicoesCard } from "./contrato-posicoes-card";
 import type { LeadDetailData } from "./page";
 
-type PedidoForm = PedidoContratoView["defaults"];
 
 const UPLOAD_STAGES = new Set(["confeccao_contrato", "contrato_elaborado"]);
 const SIGNATURE_STAGES = new Set(["contrato_elaborado", "contrato_enviado", "contrato_assinado"]);
@@ -518,6 +502,28 @@ export function ContratoArquivoHub({
                 </p>
               </Cartao>
             ) : null}
+
+            {latestUpload && canUploadHere ? (
+              <ContratoPosicoesCard
+                leadId={lead.id}
+                versaoId={latestUpload.id}
+                anexarPdf={
+                  <DocumentoArquivoUploader
+                    leadId={lead.id}
+                    tipo="contrato"
+                    variant="botao"
+                    buttonLabel="Anexar em PDF"
+                    title="Anexar o contrato em PDF"
+                    description={
+                      reabreAoAnexar
+                        ? "O contrato já está pronto: o PDF volta para conferência e é preciso marcar como pronto de novo."
+                        : "PDF, até 25 MB."
+                    }
+                    onUploaded={aoAnexar}
+                  />
+                }
+              />
+            ) : null}
           </div>
 
           {/* Coluna lateral: o pedido e o histórico de versões. */}
@@ -583,7 +589,7 @@ export function ContratoArquivoHub({
           leadId={lead.id}
           view={view}
           open={pedidoOpen}
-          form={pedidoDraft ?? view.defaults}
+          form={pedidoDraft ?? rascunhoInicialDoPedido(view)}
           onFormChange={setPedidoDraft}
           onOpenChange={setPedidoOpen}
           onSent={async () => {
@@ -596,488 +602,5 @@ export function ContratoArquivoHub({
         />
       ) : null}
     </section>
-  );
-}
-
-function DataRow({ label, value, wide }: { label: string; value: ReactNode; wide?: boolean }) {
-  return (
-    <div className={cn("min-w-0", wide && "sm:col-span-2")}>
-      <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm text-foreground">{value || "—"}</dd>
-    </div>
-  );
-}
-
-function CampoSelect({
-  id,
-  value,
-  options,
-  placeholder,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  value: string;
-  options: Array<{ value: string; label: string }>;
-  placeholder: string;
-  disabled?: boolean;
-  onChange: (value: string) => void;
-}) {
-  const labels = Object.fromEntries(options.map((o) => [o.value, o.label]));
-  return (
-    <Select modal={false} items={labels} value={value} disabled={disabled} onValueChange={(next) => onChange(next ?? "")}>
-      <SelectTrigger id={id} className="h-10 w-full justify-between font-normal">
-        <CrmSelectValue value={value} labels={labels} placeholder={placeholder} />
-      </SelectTrigger>
-      <CrmSelectContent inModal>
-        {options.map((option) => (
-          <CrmSelectItem key={option.value} value={option.value}>
-            {option.label}
-          </CrmSelectItem>
-        ))}
-      </CrmSelectContent>
-    </Select>
-  );
-}
-
-/** Seletor de pessoa do escritório: foto (ou iniciais) e nome, no botão e na lista. */
-function PessoaSelect({
-  id,
-  value,
-  pessoas,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  value: string;
-  pessoas: Array<{ id: string; nome: string; avatarUrl: string | null }>;
-  disabled?: boolean;
-  onChange: (value: string) => void;
-}) {
-  const labels = Object.fromEntries(pessoas.map((p) => [p.id, p.nome]));
-  const atual = pessoas.find((p) => p.id === value) ?? null;
-  return (
-    <Select modal={false} items={labels} value={value} disabled={disabled} onValueChange={(next) => onChange(next ?? "")}>
-      <SelectTrigger id={id} className="h-10 w-full justify-between font-normal">
-        {atual ? (
-          <CrmUserLabel name={atual.nome} avatarUrl={atual.avatarUrl} size="xs" variant="inline" nameClassName="font-normal" />
-        ) : (
-          <span className="text-muted-foreground">Selecione</span>
-        )}
-      </SelectTrigger>
-      <CrmSelectContent inModal>
-        {pessoas.map((p) => (
-          <CrmSelectItem key={p.id} value={p.id}>
-            <CrmUserLabel name={p.nome} avatarUrl={p.avatarUrl} size="xs" variant="inline" nameClassName="font-normal" />
-          </CrmSelectItem>
-        ))}
-      </CrmSelectContent>
-    </Select>
-  );
-}
-
-/**
- * Lista com as opções do campo no banco; sem opções (campo não configurado como lista), texto
- * livre — o pedido não pode ficar impossível de enviar por causa da configuração.
- */
-function CampoSelectOuTexto({
-  id,
-  value,
-  options,
-  placeholder,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  value: string;
-  options: string[];
-  placeholder: string;
-  disabled?: boolean;
-  onChange: (value: string) => void;
-}) {
-  if (options.length === 0) {
-    return (
-      <Input
-        id={id}
-        value={value}
-        disabled={disabled}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    );
-  }
-  // Valor gravado que não está mais na lista continua aparecendo e selecionado.
-  const all = value && !options.includes(value) ? [value, ...options] : options;
-  return (
-    <CampoSelect
-      id={id}
-      value={value}
-      options={all.map((option) => ({ value: option, label: option }))}
-      placeholder="Selecione"
-      disabled={disabled}
-      onChange={onChange}
-    />
-  );
-}
-
-function Campo({
-  id,
-  label,
-  required,
-  hint,
-  children,
-  wide,
-}: {
-  id: string;
-  label: string;
-  required?: boolean;
-  hint?: string;
-  children: ReactNode;
-  wide?: boolean;
-}) {
-  return (
-    <div className={cn("space-y-1.5", wide && "sm:col-span-2")}>
-      <Label htmlFor={id} className="text-xs font-semibold text-foreground">
-        {label}
-        {required ? " *" : ""}
-      </Label>
-      {children}
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-    </div>
-  );
-}
-
-/** Conferência dos dados + campos para a equipe de contratos. */
-function PedidoContratoDialog({
-  leadId,
-  view,
-  open,
-  form,
-  onFormChange,
-  onOpenChange,
-  onSent,
-}: {
-  leadId: string;
-  view: PedidoContratoView;
-  open: boolean;
-  /** O rascunho fica na aba: fechar e reabrir o diálogo mantém o que foi digitado. */
-  form: PedidoForm;
-  onFormChange: (form: PedidoForm) => void;
-  onOpenChange: (open: boolean) => void;
-  onSent: () => Promise<void>;
-}) {
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const patch = (next: Partial<PedidoForm>) => onFormChange({ ...form, ...next });
-  const r = view.resumo;
-  const optionList = (values: readonly string[]) => values.map((v) => ({ value: v, label: v }));
-
-  async function submit() {
-    setError(null);
-    if (!form.tipoInstrumento || !form.tipoPagamento || !form.valores.trim() || !form.vigencia.trim() || !form.reajusteIndice || !form.prazo) {
-      setError("Preencha os campos obrigatórios (*).");
-      return;
-    }
-    setSending(true);
-    try {
-      const res = await fetch(`/api/crm/leads/${encodeURIComponent(leadId)}/contrato/pedido`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...form,
-          reajustePeriodicidade: form.reajusteIndice === "Sem reajuste" ? null : form.reajustePeriodicidade,
-        }),
-      });
-      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!res.ok || !json.ok) throw new Error(json.error ?? "Não foi possível enviar o pedido.");
-      await onSent();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Não foi possível enviar o pedido.");
-    } finally {
-      setSending(false);
-    }
-  }
-
-  return (
-    <Dialog modal={false} open={open} onOpenChange={(next) => !sending && onOpenChange(next)}>
-      <DialogContent
-        className="flex max-h-[92vh] w-[calc(100vw-1.5rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0"
-        {...dialogSelectOutsideHandlers()}
-        // Clique fora não fecha: o formulário é longo e fechava sem querer (Fechar e X continuam).
-        onInteractOutside={(event) => event.preventDefault()}
-      >
-        <DialogHeader className="border-b border-border px-6 py-4 pr-12">
-          <DialogTitle className="flex items-center gap-2 text-v2-heading-lg">
-            <FileSignature className="size-5 text-interactive-700" aria-hidden />
-            Pedido do contrato
-          </DialogTitle>
-          <DialogDescription>
-            Confira os dados da proposta à esquerda e preencha o que a equipe de contratos precisa para montar o Word.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-          {/* Dados já preenchidos */}
-          <aside className="space-y-4 border-b border-border bg-surface-subtle px-6 py-5 lg:border-b-0 lg:border-r">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Confira os dados</p>
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-muted-foreground">Contratantes</p>
-              {r.contratantes.length > 0 ? (
-                <ul className="space-y-2">
-                  {r.contratantes.map((c, index) => (
-                    <li key={`${c.documento}-${index}`} className="rounded-(--radius-v2-md) border border-border bg-white px-3 py-2">
-                      <p className="text-sm font-semibold text-foreground">
-                        {c.razaoSocial || "—"}
-                        {c.principal ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">(principal)</span> : null}
-                      </p>
-                      {c.documento ? <p className="text-xs text-text-secondary-v2">{c.documento}</p> : null}
-                      {c.endereco ? <p className="text-xs text-muted-foreground">{c.endereco}</p> : null}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-warning-text">Nenhuma contratante no cadastro do lead.</p>
-              )}
-            </div>
-            <dl className="grid gap-3">
-              <DataRow
-                label="Ponto focal"
-                value={[r.pontoFocal.nome, r.pontoFocal.email, r.pontoFocal.telefone].filter(Boolean).join(" · ")}
-              />
-              <DataRow label="Tributação" value={r.tributacao} />
-              {r.objetoProposta ? <DataRow label="Objeto da proposta" value={r.objetoProposta} /> : null}
-              <DataRow
-                label="Proposta anexada"
-                value={
-                  r.proposta ? (
-                    <span className="inline-flex min-w-0 items-start gap-2">
-                      <ArquivoTipoIcone nome={r.proposta.filename} tamanho="sm" />
-                      <span className="min-w-0 break-words">
-                        v{r.proposta.versionNumber} · {r.proposta.filename}
-                      </span>
-                    </span>
-                  ) : (
-                    "Nenhuma"
-                  )
-                }
-              />
-            </dl>
-            {r.leituraProposta ? (
-              <div className="space-y-2">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                  <IaSelo tamanho="sm" />
-                  Lido da proposta pela IA
-                </p>
-                <div className="space-y-1.5 rounded-(--radius-v2-md) border border-violet-border bg-white px-3 py-2 text-xs">
-                  {r.leituraProposta.honorarios.length ? (
-                    <div>
-                      <p className="font-semibold text-foreground">Honorários</p>
-                      {r.leituraProposta.honorarios.map((linha) => (
-                        <p key={linha} className="text-text-secondary-v2">{linha}</p>
-                      ))}
-                    </div>
-                  ) : null}
-                  {r.leituraProposta.objeto ? (
-                    <div>
-                      <p className="font-semibold text-foreground">Objeto</p>
-                      <p className="text-text-secondary-v2">{r.leituraProposta.objeto}</p>
-                    </div>
-                  ) : null}
-                  {r.leituraProposta.reajuste ? (
-                    <p className="text-text-secondary-v2">
-                      <span className="font-semibold text-foreground">Reajuste:</span> {r.leituraProposta.reajuste}
-                    </p>
-                  ) : null}
-                  {!r.leituraProposta.honorarios.length && !r.leituraProposta.objeto && !r.leituraProposta.reajuste ? (
-                    <p className="text-muted-foreground">A IA não achou honorários nem objeto na proposta.</p>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-            {/* Escopo escrito pelas áreas: só quando alguma área escreveu (escopo pelas áreas ligado ou lead antigo). */}
-            {r.areas.some((a) => a.textoLivre.trim() || a.investimentoLivre.trim() || a.blocosCatalogo > 0) ? (
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-muted-foreground">Escopo das áreas</p>
-              {r.areas.map((a) => (
-                <div key={a.area} className="rounded-(--radius-v2-md) border border-border bg-white px-3 py-2">
-                  <AreaIconLabel area={a.area} size="sm" nameClassName="text-xs font-semibold text-foreground" />
-                  <p className="mt-1 whitespace-pre-wrap text-xs text-text-secondary-v2">
-                    {a.textoLivre.trim() ||
-                      (a.blocosCatalogo > 0 ? "Preenchido pelo catálogo de escopos (veja a proposta anexada)." : "Sem escopo escrito.")}
-                  </p>
-                  {a.investimentoLivre.trim() ? (
-                    <p className="mt-1 whitespace-pre-wrap text-xs font-medium text-foreground">{a.investimentoLivre}</p>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-            ) : null}
-            <p className="text-xs text-muted-foreground">
-              Algo errado nas contratantes ou no endereço? Corrija no cadastro do lead (Visão geral) antes de enviar.
-            </p>
-          </aside>
-
-          {/* Para a equipe de contratos */}
-          <div className="space-y-4 px-6 py-5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Para a equipe de contratos</p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Campo id="pedido-instrumento" label="Tipo de instrumento" required>
-                <CampoSelectOuTexto
-                  id="pedido-instrumento"
-                  value={form.tipoInstrumento}
-                  options={view.campos.tipoInstrumento.options}
-                  placeholder="Ex.: Contrato de Prestação de Serviços Advocatícios"
-                  disabled={sending}
-                  onChange={(v) => patch({ tipoInstrumento: v })}
-                />
-              </Campo>
-              <Campo id="pedido-pagamento" label="Tipo de pagamento" required>
-                <CampoSelectOuTexto
-                  id="pedido-pagamento"
-                  value={form.tipoPagamento}
-                  options={view.campos.tipoPagamento.options}
-                  placeholder="Ex.: Fixo mensal"
-                  disabled={sending}
-                  onChange={(v) => patch({ tipoPagamento: v })}
-                />
-              </Campo>
-              <Campo
-                id="pedido-valores"
-                label="Honorários e vencimento"
-                required
-                wide
-                hint="Veio dos honorários escritos pelas áreas; ajuste se a negociação mudou."
-              >
-                <Textarea
-                  id="pedido-valores"
-                  rows={4}
-                  value={form.valores}
-                  disabled={sending}
-                  onChange={(e) => patch({ valores: e.target.value })}
-                />
-              </Campo>
-              <Campo id="pedido-objeto" label="Objeto do contrato" wide>
-                <Textarea
-                  id="pedido-objeto"
-                  rows={3}
-                  value={form.objeto}
-                  disabled={sending}
-                  placeholder="Opcional: o objeto, se for diferente do escopo das áreas."
-                  onChange={(e) => patch({ objeto: e.target.value })}
-                />
-              </Campo>
-              <Campo id="pedido-vigencia" label="Vigência" required>
-                <Input
-                  id="pedido-vigencia"
-                  value={form.vigencia}
-                  disabled={sending}
-                  placeholder="Ex.: 12 meses a partir da assinatura"
-                  onChange={(e) => patch({ vigencia: e.target.value })}
-                />
-              </Campo>
-              <Campo id="pedido-vencimento" label="Data do primeiro vencimento">
-                <DateInputBr
-                  id="pedido-vencimento"
-                  value={form.primeiroVencimento}
-                  disabled={sending}
-                  onChange={(ymd) => patch({ primeiroVencimento: ymd })}
-                />
-              </Campo>
-              <Campo id="pedido-reajuste" label="Índice de reajuste" required>
-                <CampoSelect
-                  id="pedido-reajuste"
-                  value={form.reajusteIndice}
-                  options={optionList(PEDIDO_REAJUSTE_INDICES)}
-                  placeholder="Selecione"
-                  disabled={sending}
-                  onChange={(v) => patch({ reajusteIndice: v as ContractAdjustmentIndex })}
-                />
-              </Campo>
-              <Campo id="pedido-periodicidade" label="Periodicidade do reajuste">
-                <CampoSelect
-                  id="pedido-periodicidade"
-                  value={form.reajusteIndice === "Sem reajuste" ? "" : String(form.reajustePeriodicidade ?? 12)}
-                  options={PEDIDO_REAJUSTE_PERIODOS.map((m) => ({ value: String(m), label: `A cada ${m} meses` }))}
-                  placeholder="—"
-                  disabled={sending || form.reajusteIndice === "Sem reajuste"}
-                  onChange={(v) => patch({ reajustePeriodicidade: Number(v) || 12 })}
-                />
-              </Campo>
-              <Campo id="pedido-gestor" label="Gestor do contrato">
-                <PessoaSelect
-                  id="pedido-gestor"
-                  value={form.gestorContratoId ?? ""}
-                  pessoas={view.usuarios}
-                  disabled={sending}
-                  onChange={(v) => patch({ gestorContratoId: v || null })}
-                />
-              </Campo>
-              <Campo id="pedido-prazo" label="Prazo para a equipe de contratos" required>
-                <DateInputBr
-                  id="pedido-prazo"
-                  value={form.prazo}
-                  disabled={sending}
-                  minYmd={saoPauloDateYmd()}
-                  onChange={(ymd) => patch({ prazo: ymd })}
-                />
-              </Campo>
-              <Campo id="pedido-signatario" label="Quem assina pelo cliente">
-                <Input
-                  id="pedido-signatario"
-                  value={form.signatarioNome}
-                  disabled={sending}
-                  placeholder="Nome"
-                  onChange={(e) => patch({ signatarioNome: e.target.value })}
-                />
-              </Campo>
-              <Campo id="pedido-signatario-email" label="E-mail de quem assina">
-                <Input
-                  id="pedido-signatario-email"
-                  type="email"
-                  value={form.signatarioEmail}
-                  disabled={sending}
-                  placeholder="nome@empresa.com.br"
-                  onChange={(e) => patch({ signatarioEmail: e.target.value })}
-                />
-              </Campo>
-              <Campo id="pedido-observacoes" label="Observações para a equipe de contratos" wide>
-                <Textarea
-                  id="pedido-observacoes"
-                  rows={3}
-                  value={form.observacoes}
-                  disabled={sending}
-                  placeholder="Cláusulas especiais, condições negociadas, o que mudou desde a proposta…"
-                  onChange={(e) => patch({ observacoes: e.target.value })}
-                />
-              </Campo>
-            </div>
-          </div>
-        </div>
-
-        {error ? (
-          <p
-            role="alert"
-            className="flex items-center gap-2 border-t border-danger-border bg-danger-bg px-6 py-2 text-xs font-medium text-danger-text"
-          >
-            <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
-            {error}
-          </p>
-        ) : null}
-        <DialogFooter className="flex-col items-stretch gap-2 border-t border-border px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-muted-foreground">
-            A equipe de Societário e Contratos recebe o aviso no CRM e por e-mail.
-          </p>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            <Button type="button" variant="outline" disabled={sending} onClick={() => onOpenChange(false)}>
-              Fechar
-            </Button>
-            <Button type="button" variant="primary" className="gap-2" disabled={sending} onClick={() => void submit()}>
-              {sending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}
-              {view.reviewTask ? "Atualizar pedido" : "Enviar para a equipe de contratos"}
-            </Button>
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

@@ -47,6 +47,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           preenchimento = await preencherComLeituraDaProposta(supabase, {
             oportunidadeId,
             extraction: leitura.extraction,
+            detalhes: leitura.detalhesProposta ?? null,
             viewer: {
               authUserId: auth.user.id,
               appUserId: auth.profile.id,

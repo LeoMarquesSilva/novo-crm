@@ -6,7 +6,10 @@ import {
   Building2,
   CalendarDays,
   CheckCircle2,
+  Clock,
   FileText,
+  ListChecks,
+  Wallet,
   Loader2,
   Percent,
   ReceiptText,
@@ -21,6 +24,7 @@ import { AreaIconLabel } from "@/lib/crm/area-lucide-icon";
 import { partesClienteDaLeitura, type ContratoLeituraIa } from "@/lib/crm/contrato-arquivo/leitura-ia-view";
 import { PROPOSTA_TRIBUTACAO_LABELS, TRIBUTACAO_ENGLOBANDO, TRIBUTACAO_LIQUIDO } from "@/lib/crm/proposta-tributacao";
 import { formatDateTimeMinutesBr, formatDateYmdBr } from "@/lib/format-datetime";
+import { servicosPorArea } from "@/lib/crm/proposta-arquivo/detalhes-proposta";
 
 export type PreenchimentoDaLeitura = { preenchidos: string[]; mantidos: string[] };
 
@@ -61,6 +65,9 @@ export function PropostaLeituraIa({
   onLer: () => void;
 }) {
   const extraction = leitura?.status === "read" ? leitura.extraction : null;
+  const detalhes = leitura?.status === "read" ? (leitura.detalhesProposta ?? null) : null;
+  const servicos = detalhes ? servicosPorArea(detalhes) : [];
+  const objeto = detalhes?.objeto?.trim() || extraction?.extras?.objectText?.trim() || "";
   const partes = extraction ? partesClienteDaLeitura(extraction) : [];
   const honorarios = extraction ? summarizeImportedComponents(extraction) : [];
   const tributacao =
@@ -147,6 +154,24 @@ export function PropostaLeituraIa({
                   ))
                 : naoAchou}
             </Linha>
+            {servicos.length ? (
+              <Linha icone={<ListChecks className="size-3.5" />} rotulo="Serviços">
+                <span className="grid gap-2 sm:grid-cols-2">
+                  {servicos.map((grupo) => (
+                    <span key={grupo.area} className="block rounded-(--radius-v2-md) border border-border px-2.5 py-1.5">
+                      <AreaIconLabel area={grupo.area} size="xs" nameClassName="text-xs font-semibold" />
+                      <span className="mt-1 block space-y-0.5 text-xs text-text-secondary-v2">
+                        {grupo.servicos.map((servico) => (
+                          <span key={servico} className="block">
+                            • {servico}
+                          </span>
+                        ))}
+                      </span>
+                    </span>
+                  ))}
+                </span>
+              </Linha>
+            ) : (
             <Linha icone={<FileText className="size-3.5" />} rotulo="Áreas">
               {extraction!.areas.length ? (
                 <span className="flex flex-wrap gap-x-3 gap-y-1">
@@ -158,11 +183,12 @@ export function PropostaLeituraIa({
                 naoAchou
               )}
             </Linha>
+            )}
             <Linha icone={<Banknote className="size-3.5" />} rotulo="Honorários">
               {honorarios.length ? honorarios.map((linha) => <span key={linha} className="block">{linha}</span>) : naoAchou}
             </Linha>
             <Linha icone={<ReceiptText className="size-3.5" />} rotulo="Objeto">
-              {extraction!.extras?.objectText?.trim() || naoAchou}
+              {objeto || naoAchou}
             </Linha>
             <div className="grid sm:grid-cols-3 sm:gap-4">
               <Linha icone={<Percent className="size-3.5" />} rotulo="Tributação">
@@ -173,6 +199,12 @@ export function PropostaLeituraIa({
               </Linha>
               <Linha icone={<CalendarDays className="size-3.5" />} rotulo="1º vencimento">
                 {vencimento || naoAchou}
+              </Linha>
+              <Linha icone={<Clock className="size-3.5" />} rotulo="Vigência">
+                {detalhes?.vigencia?.trim() || naoAchou}
+              </Linha>
+              <Linha icone={<Wallet className="size-3.5" />} rotulo="Pagamento">
+                {detalhes?.tipoPagamento?.trim() || naoAchou}
               </Linha>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">

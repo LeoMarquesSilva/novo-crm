@@ -13,9 +13,10 @@ export const RD_PIPELINE_STAGE_MAP: Record<string, OpportunityStage> = {
   levantamento_dos_dados: "levantamento_dados",
   compilacao: "compilacao",
   revisao: "revisao",
-  due_diligence_finalizada: "due_diligence_finalizada",
+  /** A etapa saiu do funil do CRM (09/12/2026): o negócio do RD nela entra em Reunião. */
+  due_diligence_finalizada: "reuniao",
   /** Typo comum em exports / planilhas. */
-  due_dilligence_finalizada: "due_diligence_finalizada",
+  due_dilligence_finalizada: "reuniao",
   reuniao: "reuniao",
   reuniao_realizada: "reuniao",
   confeccao_de_proposta: "confeccao_proposta",

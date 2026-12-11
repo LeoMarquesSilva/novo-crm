@@ -8,6 +8,7 @@
  */
 import { logD4SignApiCall } from "@/lib/d4sign/api-usage";
 import { downloadD4SignDocumentPdf } from "@/lib/d4sign/download-document";
+import { recentD4SignDownloadFailures, recordD4SignDownloadFailure } from "@/lib/d4sign/download-failures";
 import { getD4SignEnv } from "@/lib/d4sign/env";
 import { isPdfBytes } from "@/lib/d4sign/pdf-bytes";
 import { readD4SignPdfLog, type D4SignLogActor } from "@/lib/d4sign/pdf-log";
@@ -90,7 +91,8 @@ export async function collectD4SignPdfLogs(options: {
 
   const maxFromCache = options.maxFromCache ?? 25;
   const env = getD4SignEnv();
-  let downloadsStopped = !env.tokenApi;
+  const failures = await recentD4SignDownloadFailures();
+  let downloadsStopped = !env.tokenApi || failures.pause;
   for (const doc of queue) {
     const path = `${doc.uuid_doc}.pdf`;
     if (cachedNames.has(path)) {
@@ -103,6 +105,7 @@ export async function collectD4SignPdfLogs(options: {
     }
 
     if (downloadsStopped || result.downloaded >= options.maxDownloads) continue;
+    if (failures.uuids.has(doc.uuid_doc)) continue;
     if (options.deadline && Date.now() + DOWNLOAD_WORST_CASE_MS > options.deadline) {
       downloadsStopped = true;
       continue;
@@ -126,6 +129,7 @@ export async function collectD4SignPdfLogs(options: {
     }
     if (!downloaded.ok || !isPdfBytes(downloaded.bytes)) {
       result.error = downloaded.ok ? "D4Sign não retornou PDF." : downloaded.error;
+      await recordD4SignDownloadFailure(doc.uuid_doc);
       // Cota ou indisponibilidade: para as baixas desta rodada; cache segue.
       downloadsStopped = true;
       continue;

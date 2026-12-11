@@ -8,6 +8,7 @@ import { maskCpf, maskCnpj } from "@/lib/crm/br-document-mask";
 import type { ContractAdjustmentIndex } from "@/lib/crm/contract-engine/types";
 import { formatNumberPtBr2 } from "@/lib/crm/proposta-valor-brl-extenso";
 import { formatDateYmdBr } from "@/lib/format-datetime";
+import { detalhesPropostaSchema, type DetalhesProposta } from "@/lib/crm/proposta-arquivo/detalhes-proposta";
 
 /** Leitura do contrato anexado pela IA, gravada em `document_versions.data_snapshot.aiReading`. */
 export type ContratoLeituraIa =
@@ -16,6 +17,8 @@ export type ContratoLeituraIa =
       readAt: string;
       model?: string;
       extraction: ContractImportExtraction;
+      /** Só na proposta (09/12/2026): serviços por área, objeto completo, vigência e forma de pagamento. */
+      detalhesProposta?: DetalhesProposta | null;
       message?: undefined;
     }
   | {
@@ -32,11 +35,13 @@ export function parseContratoLeituraIa(raw: unknown): ContratoLeituraIa | null {
   if (o.status === "read") {
     const parsed = contractImportExtractionSchema.safeParse(o.extraction);
     if (!parsed.success) return null;
+    const detalhes = o.detalhesProposta ? detalhesPropostaSchema.safeParse(o.detalhesProposta) : null;
     return {
       status: "read",
       readAt,
       model: typeof o.model === "string" ? o.model : undefined,
       extraction: parsed.data,
+      detalhesProposta: detalhes?.success ? detalhes.data : null,
     };
   }
   if (o.status === "failed" || o.status === "scanned" || o.status === "empty") {

@@ -26,7 +26,7 @@ export function getNextLeadStage(
 }
 
 /**
- * `hasDueDiligence = false`: as etapas da due (Levantamento, Compilação, Revisão, Due Finalizada)
+ * `hasDueDiligence = false`: as etapas da due (Levantamento, Compilação, Revisão)
  * saem da faixa, porque o lead não passa por elas (teste de usabilidade de 08/12/2026). Uma etapa
  * de due que o lead chegou a visitar (a due foi desligada depois) continua, com o tempo dela.
  */

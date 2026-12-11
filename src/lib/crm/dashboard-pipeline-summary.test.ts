@@ -15,7 +15,7 @@ describe("summarizePipelineForDashboard", () => {
       lead({ etapa: "levantamento_dados" }),
     ]);
     expect(s.vendas.rows[0].stage).toBe("levantamento_dados");
-    expect(s.vendas.rows.map((r) => r.stage).indexOf("proposta_enviada")).toBe(6);
+    expect(s.vendas.rows.map((r) => r.stage).indexOf("proposta_enviada")).toBe(5);
     expect(s.vendas.total).toBe(3);
   });
 

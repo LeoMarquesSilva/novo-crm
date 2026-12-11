@@ -1,3 +1,4 @@
+import { getD4SignKeys } from "@/lib/d4sign/chaves";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -16,6 +17,7 @@ const WINDOW_MS = 60 * 60 * 1000;
  * rota (`/documents/{safe}/safe[/{folder}]`) e dividem a cota por precaução.
  */
 export type D4SignQuotaMethod =
+  | "documents/addpins"
   | "documents/cancel"
   | "documents/download"
   | "documents/generate-document-view"
@@ -26,6 +28,7 @@ export type D4SignQuotaMethod =
   | "folders/find";
 
 const METHOD_ENDPOINTS: Record<D4SignQuotaMethod, string[]> = {
+  "documents/addpins": ["documents/addpins"],
   "documents/cancel": ["documents/cancel"],
   "documents/download": ["documents/download"],
   "documents/generate-document-view": ["documents/generate-document-view"],
@@ -111,12 +114,14 @@ export async function getD4SignQuotaStatus(
   const resetAt = oldest?.created_at
     ? new Date(new Date(oldest.created_at).getTime() + WINDOW_MS).toISOString()
     : null;
+  // Cada chave configurada tem a própria cota (`chaves.ts`).
+  const limit = D4SIGN_HOURLY_LIMIT * Math.max(1, getD4SignKeys().length);
 
   return {
     method,
     used,
-    limit: D4SIGN_HOURLY_LIMIT,
-    remaining: Math.max(0, D4SIGN_HOURLY_LIMIT - used),
+    limit,
+    remaining: Math.max(0, limit - used),
     resetAt,
     lastSyncedAt: lastDoc?.last_synced_at ?? null,
   };

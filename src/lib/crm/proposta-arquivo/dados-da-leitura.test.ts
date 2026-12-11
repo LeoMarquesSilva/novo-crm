@@ -35,3 +35,20 @@ describe("campos a partir da leitura da proposta", () => {
     expect(camposDaLeituraDaProposta(leitura({ firstInvoiceAt: "10/01/2027" }))).toEqual([]);
   });
 });
+
+describe("objeto com os serviços (leitura própria da proposta)", () => {
+  it("usa o objeto completo e as áreas dos serviços", () => {
+    const campos = camposDaLeituraDaProposta(leitura({ extras: { objectText: "Assessoria jurídica." } }), {
+      servicos: [
+        { area: "Cível", descricao: "Acompanhamento de até 10 processos judiciais" },
+        { area: "Tributário", descricao: "Revisão de créditos de PIS/COFINS" },
+      ],
+      objeto: "Prestação de serviços advocatícios de acompanhamento de até 10 processos cíveis e revisão de créditos tributários.",
+      vigencia: "12 meses",
+      tipoPagamento: "Mensal fixo",
+    });
+    const porCodigo = Object.fromEntries(campos.map((c) => [c.code, c.valor]));
+    expect(porCodigo.cp_objeto_proposta).toContain("acompanhamento de até 10 processos");
+    expect(porCodigo.cp_areas_objeto).toBe("Cível, Tributário");
+  });
+});

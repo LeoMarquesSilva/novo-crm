@@ -1,6 +1,9 @@
 import { isDueAreaTaskDelivered } from "@/lib/crm/due-area-tasks";
 
-/** Primeira transição por etapa (criado_em ISO). */
+/**
+ * Primeira transição por etapa (criado_em ISO). `due_diligence_finalizada` é o fim da due: a entrada
+ * nessa etapa até 09/12/2026 ou, depois que ela saiu do funil, a passagem de Revisão para Reunião.
+ */
 export type TransicoesPrimeiraPorEtapa = Partial<
   Record<"levantamento_dados" | "compilacao" | "revisao" | "due_diligence_finalizada", string>
 >;

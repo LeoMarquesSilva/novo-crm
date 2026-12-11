@@ -6,6 +6,7 @@
 import { isDueReviewApprovedForCycle } from "@/lib/crm/due-area-task-status";
 import { formatDateTimeMinutesBr } from "@/lib/format-datetime";
 import type { WhatsappTemplateValues } from "@/lib/crm/whatsapp/templates";
+import { pessoaNoWhatsapp } from "@/lib/crm/whatsapp/mencoes";
 
 /** `2026-10-27T15:42:56Z` → `27/10/2026 às 12:42` (Brasília, sem segundos). */
 export function formatPrazoWhatsapp(iso: string | null | undefined): string {
@@ -57,7 +58,8 @@ export function buildLevantamentoConcluidoValues(input: {
 
 // ─── Revisão: início do ciclo ─────────────────────────────────────────────────
 
-export type RevisorDaArea = { area: string; responsavel: string | null };
+/** `celular`: número do WhatsApp do revisor; com ele a pessoa é marcada no grupo (`mencoes.ts`). */
+export type RevisorDaArea = { area: string; responsavel: string | null; celular?: string | null };
 
 export function buildRevisaoInicioValues(input: {
   cliente: string;
@@ -71,7 +73,9 @@ export function buildRevisaoInicioValues(input: {
     cliente: input.cliente,
     ciclo: cicloLabel(input.ciclo),
     prazo: formatPrazoWhatsapp(input.prazoIso),
-    areas: input.revisores.map((r) => `• ${r.area}: ${r.responsavel ?? "sem responsável"}`).join("\n"),
+    areas: input.revisores
+      .map((r) => `• ${r.area}: ${r.responsavel ? pessoaNoWhatsapp(r.responsavel, r.celular) : "sem responsável"}`)
+      .join("\n"),
     avisos: semResponsavel.length
       ? `*Atenção:* defina no cadastro de usuários quem revisa ${joinList(semResponsavel)}.`
       : "",

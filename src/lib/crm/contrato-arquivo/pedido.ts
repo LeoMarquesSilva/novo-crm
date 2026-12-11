@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { CONTRACT_ADJUSTMENT_INDICES, CONTRACT_ADJUSTMENT_PERIODS } from "@/lib/crm/contract-engine/adjustment";
 import type { ContractAdjustmentIndex } from "@/lib/crm/contract-engine/types";
+import type { ContractImportExtraction } from "@/lib/contract-import/schemas";
 
 /**
  * Pedido do contrato à equipe de contratos (proposta/contrato por arquivo, 03/12/2026).
@@ -106,6 +107,13 @@ export function buildPedidoContratoDefaults(params: {
   decisor?: { nome: string; email: string } | null;
   /** Índice de reajuste que a IA leu da proposta anexada ("IPCA", "IGP-M"…): vale sem reajuste gravado. */
   reajusteDaProposta?: string | null;
+  /** Vigência e forma de pagamento lidas da proposta (09/12/2026): valem quando o pedido ainda não tem. */
+  vigenciaDaProposta?: string | null;
+  tipoPagamentoDaProposta?: string | null;
+  /** Objeto com os serviços lidos da proposta: vale antes do objeto curto da proposta. */
+  objetoDaProposta?: string | null;
+  /** Instrumento sugerido pelo tipo do lead (aditivo ou contrato novo), quando o pedido ainda não tem. */
+  instrumentoSugerido?: string | null;
 }): Omit<PedidoContratoInput, "reajusteIndice"> & { reajusteIndice: ContractAdjustmentIndex | "" } {
   // Campo do funil gravado prevalece; sem ele, a cópia guardada no pedido.
   const copia = params.gravado?.campos ?? {};
@@ -128,20 +136,85 @@ export function buildPedidoContratoDefaults(params: {
   const decisorEmail = params.decisor?.email.trim() ?? "";
   const mesmaPessoa = !focalNome || focalNome.toLocaleLowerCase("pt-BR") === decisorNome.toLocaleLowerCase("pt-BR");
   return {
-    tipoInstrumento: f.cc_tipo_instrumento ?? "",
-    tipoPagamento: f.cc_tipo_pagamento ?? "",
+    tipoInstrumento: f.cc_tipo_instrumento?.trim() ? f.cc_tipo_instrumento : (params.instrumentoSugerido?.trim() ?? ""),
+    tipoPagamento: f.cc_tipo_pagamento?.trim() ? f.cc_tipo_pagamento : (params.tipoPagamentoDaProposta?.trim() ?? ""),
     valores: f.cc_valores?.trim() ? f.cc_valores : honorariosDasAreas,
-    objeto: f.cc_objeto?.trim() ? f.cc_objeto : (f.cp_objeto_proposta ?? ""),
+    objeto: f.cc_objeto?.trim() ? f.cc_objeto : params.objetoDaProposta?.trim() || (f.cp_objeto_proposta ?? ""),
     gestorContratoId: /^[0-9a-f-]{36}$/i.test(f.cp_gestor_contrato ?? "") ? f.cp_gestor_contrato! : null,
     primeiroVencimento: /^\d{4}-\d{2}-\d{2}$/.test(primeiroVencimento) ? primeiroVencimento : "",
     reajusteIndice: params.adjustment?.index ?? indiceDeReajuste(params.reajusteDaProposta) ?? "",
     reajustePeriodicidade: params.adjustment?.periodMonths ?? 12,
-    vigencia: params.gravado?.vigencia ?? "",
+    vigencia: params.gravado?.vigencia || (params.vigenciaDaProposta?.trim() ?? ""),
     signatarioNome: params.gravado?.signatarioNome || focalNome || decisorNome,
     signatarioEmail: params.gravado?.signatarioEmail || focalEmail || (mesmaPessoa ? decisorEmail : ""),
     observacoes: params.gravado?.observacoes ?? "",
     prazo: /^\d{4}-\d{2}-\d{2}$/.test(prazo) ? prazo : "",
   };
+}
+
+const semAcentoMinusculo = (texto: string) =>
+  texto.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLocaleLowerCase("pt-BR");
+
+/**
+ * Forma de pagamento lida pela IA ("Mensal fixo") → opção do campo no banco ("Fixo mensal" não casa;
+ * "Mensal fixo + êxito" casa com "Mensal Fixo + Êxito"). Sem opções no banco (texto livre), vale o texto;
+ * sem opção que bata, fica vazio para a pessoa escolher.
+ */
+export function opcaoDePagamento(lido: string | null | undefined, opcoes: readonly string[]): string {
+  const alvo = semAcentoMinusculo(lido ?? "");
+  if (!alvo) return "";
+  if (opcoes.length === 0) return (lido ?? "").trim();
+  const exata = opcoes.find((opcao) => semAcentoMinusculo(opcao) === alvo);
+  if (exata) return exata;
+  const contida = opcoes.filter((opcao) => {
+    const o = semAcentoMinusculo(opcao);
+    return o.includes(alvo) || alvo.includes(o);
+  });
+  return contida.length === 1 ? contida[0]! : "";
+}
+
+/**
+ * Tipo de pagamento pelas cobranças que a IA estruturou (mais confiável que o texto livre): mensalidade
+ * e êxito → "Fixo + Êxito"; só mensalidade → "Fixo mensal"; por processo; por hora; outra mistura →
+ * "Personalizado". Os nomes são os das opções do campo no banco (casados depois por `opcaoDePagamento`).
+ */
+export function tipoDePagamentoDasCobrancas(extraction: ContractImportExtraction | null | undefined): string | null {
+  if (!extraction?.components.length) return null;
+  const tipos = new Set(extraction.components.map((c) => c.kind));
+  const fixo = ["mensal_fixo", "mensal_preco_fechado", "mensal_escalonado", "manutencao"].some((k) => tipos.has(k as never));
+  const exito = tipos.has("exito_percentual") || tipos.has("exito_valor_fixo");
+  const processo = tipos.has("variavel_processo");
+  const hora = tipos.has("variavel_hora");
+  const outros = [...tipos].some(
+    (k) =>
+      ![
+        "mensal_fixo",
+        "mensal_preco_fechado",
+        "mensal_escalonado",
+        "manutencao",
+        "exito_percentual",
+        "exito_valor_fixo",
+        "variavel_processo",
+        "variavel_hora",
+        "despesa_km",
+        "reembolso",
+      ].includes(k),
+  );
+  const marcados = [fixo, exito, processo, hora].filter(Boolean).length;
+  if (marcados === 0 || outros) return "Personalizado";
+  if (fixo && exito && marcados === 2) return "Fixo + Êxito";
+  if (marcados > 1) return "Personalizado";
+  if (fixo) return "Fixo mensal";
+  if (exito) return "Êxito";
+  if (processo) return "Por processo";
+  return "Consultivo (horas)";
+}
+
+/** Instrumento pelo tipo do lead: aditivo → a opção de aditivo; senão, o contrato de prestação de serviços. */
+export function instrumentoPeloTipoDoLead(tipoDoLead: string | null | undefined, opcoes: readonly string[]): string {
+  const procura = (trecho: string) =>
+    opcoes.find((opcao) => semAcentoMinusculo(opcao).includes(semAcentoMinusculo(trecho))) ?? "";
+  return tipoDoLead === "aditivo" ? procura("aditivo") : procura("prestacao de servicos");
 }
 
 /** "IGPM", "igp-m", "ipca"… → índice do CRM, ou `null` quando não é um dos índices aceitos ("IPCA-E" fica de fora). */

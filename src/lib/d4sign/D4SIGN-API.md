@@ -16,6 +16,8 @@ Confirmado nos logs do CRM: 10 `GET /documents/{uuid}/list` às 19:48 e `POST /d
 
 **No código**: `getD4SignQuotaStatus(método)` em `api-usage.ts` conta só o método. Raiz e pasta do cofre (`/documents/{safe}/safe[/{folder}]`) dividem a mesma cota por precaução. O cron reserva vagas para uso humano (`D4SIGN_HUMAN_RESERVE` em `sync-budget.ts`).
 
+**Download que falha nas rotinas automáticas** (`download-failures.ts`, 2026-12-11): a falha gasta chamada e não entra na contagem de cota, então um contrato simulado era pedido a cada 5 minutos (HTTP 400, 111 vezes em 7 dias). Agora o documento só é tentado de novo 24 h depois, e as rotinas esperam 1 h depois de qualquer falha.
+
 **Para aumentar**: e-mail **`comercial@d4sign.com.br`** ou plano Premium API.
 
 > ❌ A versão anterior deste documento dizia "10/h GLOBAL". Estava errado e travava a visualização de PDF sempre que o cron listava pastas.
@@ -288,6 +290,30 @@ Segurança: cabeçalho `Content-Hmac: sha256=<HMAC-SHA256 do UUID do documento>`
 
 ---
 
+## `POST /documents/{uuid}/addpins` — posição da assinatura e da rubrica
+
+Fonte: https://docapi.d4sign.com.br/docs/endpoints-1 (lida em 2026-12-11). Chamar depois do `createlist` e antes do `sendtosigner`; todos os pins vão numa requisição só (1 da cota de `documents/addpins`).
+
+```json
+{ "pins": [ { "document": "<uuid do doc>", "email": "signatario@x.com", "page_width": 794, "page_height": 1123,
+              "page": 1, "position_x": 397, "position_y": 560, "type": 0 } ] }
+```
+
+| Campo | Descrição |
+|---|---|
+| `document` | uuid do documento principal ou anexo |
+| `email` | precisa já estar cadastrado como signatário no documento |
+| `page_width` / `page_height` | medida da página em px (exemplo oficial: A4 retrato 794×1123) |
+| `page` | página do pin (o exemplo usa 1) |
+| `position_x` / `position_y` | posição em px |
+| `type` | `0` assinatura, `1` rubrica, `2` selo |
+
+Sucesso: `{"message": "success"}`. Falha aqui interrompe o envio (`D4SignPinsError`). Outros: `GET .../listpins` (devolve `pagina`), `POST .../removepins`.
+
+Conferido num envio real (2026-12-11), o que a documentação não diz: `position_x`/`position_y` é o **canto superior esquerdo** do quadro; a coordenada é proporcional à `page_width`/`page_height` enviada (não ao tamanho de `/dimensions`); o quadro tem 150×78 nessa escala, tanto na assinatura quanto na rubrica.
+
+---
+
 ## `POST /documents/{uuid}/sendtosigner`
 
 Body:
@@ -334,6 +360,7 @@ O CRM pede `{"type":"pdf","language":"pt"}` e só cacheia o arquivo se o corpo c
 ```
 1. uploadMainDocument()      → POST /documents/{safe}/upload     → uuid_doc
 2. createSignersList()       → POST /documents/{uuid}/createlist → key_signer por signer
+   addPinsToDocument()       → POST /documents/{uuid}/addpins    (só com posições marcadas; falha = não envia)
 3. sendToSigner()            → POST /documents/{uuid}/sendtosigner
 4. getSignatureLink() ×N     → GET  /documents/{uuid}/signaturelink/{key}
 5. registerWebhook()         → POST /documents/{uuid}/webhooks

@@ -17,6 +17,7 @@ import {
 } from "@/lib/crm/pipeline-field-values";
 import { formatMaybeDateLikeBr } from "@/lib/format-datetime";
 import { resolvePipelineEtapaFromDbAndRd } from "@/lib/crm/rd-pipeline-stage-from-reconciliation";
+import { etapaAtualDoFunil } from "@/modules/crm/domain/workflow";
 import { loadRdMigrationLeadState, rdMigrationBlocksAdvance } from "@/lib/crm/rd-migration/state";
 import { carregarLogoDoCliente } from "@/lib/crm/logo-cliente-server";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -413,9 +414,12 @@ async function getLeadById(id: string): Promise<LeadDetailData | null> {
       : undefined;
 
   // Convertido na virada: a etapa é a do CRM.
-  const etapa = rdMigration.migradoEm
-    ? data.etapa
-    : resolvePipelineEtapaFromDbAndRd(data.etapa, Boolean(reconciliation?.detalhes), reconciliation?.detalhes);
+  // Etapa que saiu do funil (Due Diligence Finalizada) aparece como Reunião.
+  const etapa = etapaAtualDoFunil(
+    rdMigration.migradoEm
+      ? data.etapa
+      : resolvePipelineEtapaFromDbAndRd(data.etapa, Boolean(reconciliation?.detalhes), reconciliation?.detalhes),
+  );
 
   const solicitanteEmail =
     data.solicitante_email != null && String(data.solicitante_email).trim() !== ""

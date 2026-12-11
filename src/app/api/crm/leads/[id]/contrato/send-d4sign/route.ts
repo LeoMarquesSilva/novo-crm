@@ -24,6 +24,13 @@ import {
   type ChosenFirmSigner,
 } from "@/lib/crm/contract-send/firm-signer-options";
 import { buildClientSignerSuggestions } from "@/lib/crm/contract-send/signer-suggestions";
+import {
+  paraPinsD4Sign,
+  parsePosicoesGravadas,
+  posicoesDoEnvioSchema,
+  type PosicaoAssinatura,
+} from "@/lib/crm/contrato-posicoes/posicoes";
+import { resolverPosicoesDoEnvio } from "@/lib/crm/contrato-posicoes/posicoes-envio";
 import { normalizeLegacySignaturePins } from "@/lib/crm/contrato-signature-pins";
 import {
   buildContratoDocumentPagePreview,
@@ -51,11 +58,13 @@ import { resolvePropostaEmpresaPrincipal } from "@/lib/crm/proposta-empresa-prin
 import { recordLeadActivityEvent } from "@/lib/crm/record-lead-activity";
 import { renderContratoDocx } from "@/lib/crm/render-contrato-docx";
 import { buildInitialD4SignSigners } from "@/lib/crm/sync-oportunidade-d4sign-signers";
+import { getD4SignQuotaStatus } from "@/lib/d4sign/api-usage";
 import { cancelD4SignDocument } from "@/lib/d4sign/cancel-document";
 import { enrichDocuments, PENDING_D4SIGN_STATUSES, pickDocumentsToEnrich } from "@/lib/d4sign/enrich-documents";
 import { assertD4SignSendEnv } from "@/lib/d4sign/env";
 import { isFirmSignerEmail, firmSignerForEmail } from "@/lib/d4sign/firm-signers";
 import { parseSigners, signerIsPending } from "@/lib/d4sign/partner-signatures";
+import { D4SignPinsError } from "@/lib/d4sign/pins-error";
 import { resolveClientFolder } from "@/lib/d4sign/resolve-client-folder";
 import { ensureSafeWebhookV2 } from "@/lib/d4sign/webhook-registration";
 import { internalErrorResponse, logServerError } from "@/lib/http/api-errors";
@@ -110,6 +119,11 @@ const bodySchema = z.object({
   clausulasAdicionais: z.array(z.object({ title: z.string(), content: z.string() })).optional(),
   /** Pins de assinatura/rubrica posicionados via builder. */
   pins: z.array(pinSchema).optional(),
+  /**
+   * Contrato anexado: posições marcadas sobre o PDF. Ausente = valem as gravadas no rascunho;
+   * `pins: []` = enviar sem posições.
+   */
+  posicoes: posicoesDoEnvioSchema.optional(),
   /** EMBED: a D4Sign não envia e-mail aos signatários (assinatura no iframe do CRM). */
   embedMode: z.boolean().optional().default(false),
 });
@@ -483,6 +497,55 @@ export async function POST(
       );
     }
 
+    // ── Posições marcadas sobre o contrato anexado ───────────────────────
+    // Conferidas antes de qualquer chamada à D4Sign: se algo não bate, nada é cancelado nem enviado.
+    let posicoes: PosicaoAssinatura[] = [];
+    if (uploadedFile) {
+      const gravadas = parsePosicoesGravadas(instanceDataJson);
+      const daTela = parsed.data.posicoes;
+      // A tela diz quando eram as posições que carregou: se alguém salvou depois, a lista dela não vale.
+      if (daTela?.vistasEm !== undefined && daTela.vistasEm !== (gravadas?.gravadoEm ?? null)) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "As posições de assinatura foram alteradas depois que você abriu este envio. Confira como ficaram e envie de novo.",
+            code: "POSICOES_MUDARAM",
+          },
+          { status: 409 },
+        );
+      }
+      const conferidas = resolverPosicoesDoEnvio({
+        posicoes: daTela ?? gravadas,
+        daTela: Boolean(daTela),
+        arquivo: { versionId: uploadedFile.id, pdf: uploadedFile.filePath.toLowerCase().endsWith(".pdf") },
+        socios: firmSigners,
+        emails: finalSigners.map((s) => s.email),
+      });
+      if (!conferidas.ok) {
+        return NextResponse.json(
+          { ok: false, error: conferidas.error, code: conferidas.code },
+          { status: conferidas.status },
+        );
+      }
+      posicoes = conferidas.pins;
+      if (posicoes.length > 0) {
+        const quota = await getD4SignQuotaStatus("documents/addpins");
+        if (quota.remaining < 1) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                "Limite por hora da D4Sign para gravar posições de assinatura atingido. Tente de novo mais tarde.",
+              code: "PINS_QUOTA",
+              resetAt: quota.resetAt,
+            },
+            { status: 429 },
+          );
+        }
+      }
+    }
+
     // ── Trava de envio (evita dois envios simultâneos do mesmo contrato) ──
     const staleBefore = new Date(Date.now() - SEND_CLAIM_STALE_MS).toISOString();
     const { data: claimRows, error: claimError } = await supabase
@@ -500,25 +563,6 @@ export async function POST(
     }
     claimedInstance = { id: instanceRow.id, previousStatus: instanceRow.status === "sending" ? "draft" : instanceRow.status };
 
-    // ── Cancela o pendente anterior (reenvio) ────────────────────────────
-    const previousDocumentUuid = op.d4sign_document_uuid;
-    if (document?.pending && previousDocumentUuid) {
-      const canceled = await cancelD4SignDocument({
-        uuid: previousDocumentUuid,
-        reason: "Substituído por novo envio do contrato.",
-        canceledBy: auth.user.email ?? null,
-        source: "crm-resend",
-      });
-      if (!canceled.ok && canceled.reason !== "not_pending") {
-        await releaseClaim(supabase, claimedInstance);
-        claimedInstance = null;
-        return NextResponse.json(
-          { ok: false, error: canceled.message, code: "PREVIOUS_CANCEL_FAILED", resetAt: canceled.resetAt ?? null },
-          { status: canceled.reason === "quota_exhausted" ? 429 : 502 },
-        );
-      }
-    }
-
     // Cláusulas adicionais e pins salvos (se não vieram no body)
     let clausulasAdicionais = parsed.data.clausulasAdicionais ?? [];
     let pinsToApply = parsed.data.pins ?? [];
@@ -528,9 +572,37 @@ export async function POST(
       ).map((c) => ({ title: c.title, content: c.content }));
     }
     // Pins salvos no montador valem para a folha de assinaturas do Word gerado pelo CRM, não
-    // para um arquivo anexado (sem pins, a D4Sign assina na folha de manifesto).
+    // para um arquivo anexado (esse usa as posições conferidas acima).
     if (!uploadedFile && pinsToApply.length === 0 && Array.isArray(instanceDataJson.pins_signatarios)) {
       pinsToApply = normalizeLegacySignaturePins(instanceDataJson.pins_signatarios as Array<z.infer<typeof pinSchema>>);
+    }
+
+    // ── Cancela o pendente anterior (reenvio) ────────────────────────────
+    // Com pins, só depois de a D4Sign gravá-los no documento novo: se falhar, o envio anterior
+    // (e as assinaturas já feitas nele) continua valendo.
+    const previousDocumentUuid = op.d4sign_document_uuid;
+    const cancelPrevious = async () => {
+      if (!document?.pending || !previousDocumentUuid) return;
+      const canceled = await cancelD4SignDocument({
+        uuid: previousDocumentUuid,
+        reason: "Substituído por novo envio do contrato.",
+        canceledBy: auth.user.email ?? null,
+        source: "crm-resend",
+      });
+      if (!canceled.ok && canceled.reason !== "not_pending") {
+        throw new PreviousCancelError(canceled.message, canceled.reason, canceled.resetAt ?? null);
+      }
+    };
+    const cancelAfterPins = uploadedFile ? posicoes.length > 0 : pinsToApply.length > 0;
+    if (!cancelAfterPins) {
+      try {
+        await cancelPrevious();
+      } catch (error) {
+        if (!(error instanceof PreviousCancelError)) throw error;
+        await releaseClaim(supabase, claimedInstance);
+        claimedInstance = null;
+        return previousCancelFailedResponse(error);
+      }
     }
 
     const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -616,18 +688,62 @@ export async function POST(
           generatedBy: auth.profile.id,
         });
 
-    const result = await connector.sendDocumentForSignature({
-      safeUuid: d4Env.safeUuid,
-      file: blob,
-      fileName: filename,
-      uuidFolder: clientFolder?.uuid,
-      signers: finalSigners.map((s) => ({ email: s.email, foreign: s.foreign })),
-      message: parsed.data.message || undefined,
-      skipEmail: parsed.data.embedMode ? "1" : "0",
-      signingWorkflow: "0",
-      uploadWorkflow: "2",
-      pins: filteredPins.length > 0 ? filteredPins : undefined,
-    });
+    const pins = uploadedFile ? paraPinsD4Sign(posicoes) : filteredPins;
+    let result: Awaited<ReturnType<typeof connector.sendDocumentForSignature>>;
+    let unsentUuid: string | null = null;
+    try {
+      result = await connector.sendDocumentForSignature({
+        safeUuid: d4Env.safeUuid,
+        file: blob,
+        fileName: filename,
+        uuidFolder: clientFolder?.uuid,
+        signers: finalSigners.map((s) => ({ email: s.email, foreign: s.foreign })),
+        message: parsed.data.message || undefined,
+        skipEmail: parsed.data.embedMode ? "1" : "0",
+        signingWorkflow: "0",
+        uploadWorkflow: "2",
+        pins: pins.length > 0 ? pins : undefined,
+        beforeSend: cancelAfterPins
+          ? async (uuid) => {
+              unsentUuid = uuid;
+              await cancelPrevious();
+            }
+          : undefined,
+      });
+    } catch (error) {
+      const pinsFailed = error instanceof D4SignPinsError;
+      if (!pinsFailed && !(error instanceof PreviousCancelError)) throw error;
+      if (pinsFailed) unsentUuid = error.documentUuid;
+      logServerError("send-d4sign/unsent", error, { uuid: unsentUuid, opportunityId: oportunidadeId });
+      // O documento novo ficou criado na D4Sign sem ter sido enviado: cancela para não sobrar no cofre.
+      let leftover: string | null = null;
+      if (unsentUuid) {
+        await connector
+          .cancelDocument(unsentUuid, "Envio descartado antes de chegar aos signatários.", { source: "crm-send-pins" })
+          .catch((cancelError) => {
+            logServerError("send-d4sign/unsent-cancel", cancelError, { uuid: unsentUuid });
+            leftover = `O documento ${unsentUuid} ficou no cofre da D4Sign sem ser enviado.`;
+          });
+      }
+      await releaseClaim(supabase, claimedInstance);
+      claimedInstance = null;
+      if (error instanceof PreviousCancelError) return previousCancelFailedResponse(error, leftover);
+      return NextResponse.json(
+        {
+          ok: false,
+          code: "PINS_FAILED",
+          error: [
+            "A D4Sign não gravou as posições de assinatura, então o contrato não foi enviado a ninguém.",
+            (error as D4SignPinsError).motivoParaTela ?? "Tente de novo em alguns minutos.",
+            document?.pending ? "O envio anterior continua valendo." : null,
+            leftover,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        },
+        { status: 502 },
+      );
+    }
 
     const linkContrato = result.primarySignatureLink ?? result.signatureLinks[0]?.link ?? null;
     const nowIso = generatedAt.toISOString();
@@ -687,7 +803,11 @@ export async function POST(
       oportunidadeId,
       kind: "contrato_enviado",
       title: previousDocumentUuid ? "Contrato reenviado para assinatura" : "Contrato enviado para assinatura",
-      detail: `Documento encaminhado via D4Sign para ${finalSigners.length} signatário(s).`,
+      detail: `Documento encaminhado via D4Sign para ${finalSigners.length} signatário(s).${
+        posicoes.length > 0
+          ? ` ${posicoes.length} ${posicoes.length === 1 ? "posição" : "posições"} de assinatura/rubrica marcadas.`
+          : ""
+      }`,
       etapa: "contrato_enviado",
       actorAppUserId: auth.profile.id,
       sourceId: `d4sign-send:${result.documentUuid}`,
@@ -753,6 +873,30 @@ export async function POST(
     if (claimedInstance) await releaseClaim(supabase, claimedInstance).catch(() => undefined);
     return internalErrorResponse("send-d4sign", error, "Falha ao enviar contrato para assinatura.");
   }
+}
+
+/** O documento anterior não pôde ser cancelado: o novo não é enviado. */
+class PreviousCancelError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string,
+    readonly resetAt: string | null,
+  ) {
+    super(message);
+    this.name = "PreviousCancelError";
+  }
+}
+
+function previousCancelFailedResponse(error: PreviousCancelError, extra: string | null = null) {
+  return NextResponse.json(
+    {
+      ok: false,
+      error: [error.message, extra].filter(Boolean).join(" "),
+      code: "PREVIOUS_CANCEL_FAILED",
+      resetAt: error.resetAt,
+    },
+    { status: error.reason === "quota_exhausted" ? 429 : 502 },
+  );
 }
 
 async function releaseClaim(

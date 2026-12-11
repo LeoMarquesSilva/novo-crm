@@ -72,6 +72,11 @@ const STAGE_LABELS: Record<string, string> = {
   reuniao_kickoff: "Reunião Kick-off",
 };
 
+/** Etapas para um campo novo: "Due Diligence Finalizada" saiu do funil (09/12/2026) e fica só no rótulo. */
+const STAGE_OPTIONS: Record<string, string> = Object.fromEntries(
+  Object.entries(STAGE_LABELS).filter(([stage]) => stage !== "due_diligence_finalizada"),
+);
+
 const NEW_FIELD_FORM_DEFAULTS = {
   label: "",
   field_type: "text",
@@ -470,7 +475,7 @@ function NewFieldDialog({ pipelineCode, allFields, onCreated }: NewFieldDialogPr
                 <Label className="text-xs">Etapa</Label>
                 <Select
                   modal={false}
-                  items={STAGE_LABELS}
+                  items={STAGE_OPTIONS}
                   value={form.stage_code}
                   onValueChange={(v) => setForm((p) => ({ ...p, stage_code: v ?? "" }))}
                 >
@@ -478,7 +483,7 @@ function NewFieldDialog({ pipelineCode, allFields, onCreated }: NewFieldDialogPr
                     <SelectValue placeholder="Selecione" />
                   </SelectTrigger>
                   <CrmSelectContent className="max-h-[min(320px,60dvh)]">
-                    {Object.entries(STAGE_LABELS).map(([k, v]) => (
+                    {Object.entries(STAGE_OPTIONS).map(([k, v]) => (
                       <CrmSelectItem key={k} value={k} className="text-xs">
                         {v}
                       </CrmSelectItem>

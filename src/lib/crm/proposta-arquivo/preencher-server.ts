@@ -3,6 +3,7 @@ import { patchLeadDetail, type PatchViewerContext } from "@/lib/crm/patch-lead-d
 import { valueJsonToDisplayString } from "@/lib/crm/pipeline-field-values";
 import type { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { camposDaLeituraDaProposta } from "./dados-da-leitura";
+import type { DetalhesProposta } from "./detalhes-proposta";
 
 type AdminClient = ReturnType<typeof createSupabaseAdminClient>;
 
@@ -20,9 +21,14 @@ export type ResultadoDoPreenchimento = {
  */
 export async function preencherComLeituraDaProposta(
   supabase: AdminClient,
-  params: { oportunidadeId: string; extraction: ContractImportExtraction; viewer: PatchViewerContext },
+  params: {
+    oportunidadeId: string;
+    extraction: ContractImportExtraction;
+    detalhes?: DetalhesProposta | null;
+    viewer: PatchViewerContext;
+  },
 ): Promise<ResultadoDoPreenchimento> {
-  const campos = camposDaLeituraDaProposta(params.extraction);
+  const campos = camposDaLeituraDaProposta(params.extraction, params.detalhes);
   const resultado: ResultadoDoPreenchimento = { preenchidos: [], mantidos: [] };
   if (campos.length === 0) return resultado;
 

@@ -5,6 +5,7 @@
  */
 import { normalizeD4SignSignersForKanban } from "@/lib/crm/d4sign-kanban-signers";
 import { resolvePipelineEtapaFromDbAndRd } from "@/lib/crm/rd-pipeline-stage-from-reconciliation";
+import { etapaAtualDoFunil } from "@/modules/crm/domain/workflow";
 import {
   getDueAreaReviewSummaryWithBreakdown,
   getDueAreaTasksSummaryWithBreakdown,
@@ -446,8 +447,8 @@ export async function loadPipelineLeads() {
     });
 
     const etapa = rdMigrado
-      ? row.etapa
-      : resolvePipelineEtapaFromDbAndRd(row.etapa, origemRd, reconciliationDetails);
+      ? etapaAtualDoFunil(row.etapa)
+      : etapaAtualDoFunil(resolvePipelineEtapaFromDbAndRd(row.etapa, origemRd, reconciliationDetails));
 
     return mapOpportunity({
       ...row,

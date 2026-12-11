@@ -28,6 +28,15 @@ const ETAPAS_TIMELINE_DUE = [
   "due_diligence_finalizada",
 ] as const;
 
+/**
+ * Fim da due: a entrada em "Due Diligence Finalizada" até 09/12/2026; depois que a etapa saiu do
+ * funil, a passagem de Revisão para Reunião. As duas ficam na chave `due_diligence_finalizada`.
+ */
+function chaveDaTransicaoDue(destino: string, origem: string | null): keyof TransicoesPrimeiraPorEtapa | null {
+  if (destino === "reuniao") return origem === "revisao" ? "due_diligence_finalizada" : null;
+  return ETAPAS_TIMELINE_SET.has(destino) ? (destino as keyof TransicoesPrimeiraPorEtapa) : null;
+}
+
 const ETAPAS_TIMELINE_SET = new Set<string>(ETAPAS_TIMELINE_DUE);
 
 type AppUserEmbed = { full_name: string; avatar_url: string | null } | null;
@@ -130,9 +139,9 @@ export default async function CrmDueDiligencePage() {
   if (ids.length > 0) {
     const { data: transRows, error: transError } = await supabase
       .from("transicoes_etapa")
-      .select("oportunidade_id, etapa_destino, criado_em")
+      .select("oportunidade_id, etapa_origem, etapa_destino, criado_em")
       .in("oportunidade_id", ids)
-      .in("etapa_destino", [...ETAPAS_TIMELINE_DUE])
+      .in("etapa_destino", [...ETAPAS_TIMELINE_DUE, "reuniao"])
       .order("criado_em", { ascending: true });
 
     if (transError) {
@@ -146,8 +155,8 @@ export default async function CrmDueDiligencePage() {
     for (const row of transRows ?? []) {
       const oid = row.oportunidade_id;
       const dest = row.etapa_destino;
-      if (!dest || !ETAPAS_TIMELINE_SET.has(dest)) continue;
-      const stageKey = dest as keyof TransicoesPrimeiraPorEtapa;
+      const stageKey = dest ? chaveDaTransicaoDue(dest, row.etapa_origem ?? null) : null;
+      if (!stageKey) continue;
       const cur = transByOp.get(oid) ?? {};
       if (cur[stageKey] == null) {
         cur[stageKey] = row.criado_em;

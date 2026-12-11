@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { parseContractImportExtraction } from "@/lib/contract-import/schemas";
 import {
   buildPedidoContratoDefaults,
   indiceDeReajuste,
+  instrumentoPeloTipoDoLead,
+  opcaoDePagamento,
+  tipoDePagamentoDasCobrancas,
   parsePedidoContratoGravado,
   pedidoContratoSchema,
   pedidoObservacaoResumo,
@@ -76,6 +80,46 @@ describe("pedido do contrato", () => {
     expect(indiceDeReajuste("igp-m")).toBe("IGP-M");
     expect(indiceDeReajuste("Sem reajuste")).toBe("Sem reajuste");
     expect(indiceDeReajuste("")).toBeNull();
+  });
+
+  it("vigência e forma de pagamento lidas da proposta preenchem o pedido vazio", () => {
+    const base = { gravado: null, adjustment: null, areasTexto: [] };
+    const d = buildPedidoContratoDefaults({
+      ...base,
+      fieldByCode: {},
+      vigenciaDaProposta: "12 meses a contar da assinatura",
+      tipoPagamentoDaProposta: "Mensal Fixo",
+    });
+    expect(d).toMatchObject({ vigencia: "12 meses a contar da assinatura", tipoPagamento: "Mensal Fixo" });
+    expect(
+      buildPedidoContratoDefaults({ ...base, fieldByCode: { cc_tipo_pagamento: "Êxito" }, tipoPagamentoDaProposta: "Mensal Fixo" })
+        .tipoPagamento,
+    ).toBe("Êxito");
+    expect(opcaoDePagamento("mensal fixo", ["Mensal Fixo", "Êxito"])).toBe("Mensal Fixo");
+    expect(opcaoDePagamento("Mensal fixo + êxito", ["Mensal Fixo", "Mensal Fixo + Êxito"])).toBe("Mensal Fixo + Êxito");
+    expect(opcaoDePagamento("Permuta", ["Mensal Fixo", "Êxito"])).toBe("");
+    expect(opcaoDePagamento("Mensal", [])).toBe("Mensal");
+  });
+
+  it("tipo de pagamento pelas cobranças lidas e instrumento pelo tipo do lead", () => {
+    const comCobrancas = (kinds: string[]) =>
+      parseContractImportExtraction({
+        parties: [],
+        areas: [],
+        extras: {},
+        components: kinds.map((kind) => ({ kind, description: kind })),
+      });
+    expect(tipoDePagamentoDasCobrancas(comCobrancas(["mensal_fixo", "exito_percentual"]))).toBe("Fixo + Êxito");
+    expect(tipoDePagamentoDasCobrancas(comCobrancas(["mensal_fixo", "reembolso"]))).toBe("Fixo mensal");
+    expect(tipoDePagamentoDasCobrancas(comCobrancas(["exito_valor_fixo"]))).toBe("Êxito");
+    expect(tipoDePagamentoDasCobrancas(comCobrancas(["variavel_hora"]))).toBe("Consultivo (horas)");
+    expect(tipoDePagamentoDasCobrancas(comCobrancas(["variavel_processo", "variavel_hora"]))).toBe("Personalizado");
+    expect(tipoDePagamentoDasCobrancas(comCobrancas([]))).toBeNull();
+
+    const opcoes = ["Contrato de Prestação de Serviços Advocatícios", "Carta Acordo", "Aditivo Contratual"];
+    expect(instrumentoPeloTipoDoLead("novo_lead", opcoes)).toBe("Contrato de Prestação de Serviços Advocatícios");
+    expect(instrumentoPeloTipoDoLead("aditivo", opcoes)).toBe("Aditivo Contratual");
+    expect(instrumentoPeloTipoDoLead("novo_lead", ["Carta Acordo"])).toBe("");
   });
 
   it("o que já foi gravado prevalece sobre a sugestão", () => {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowRight, CheckCircle2, FileSignature, Loader2, ThumbsUp } from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle2, FileSignature, Loader2 } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 
 import {
@@ -28,6 +28,7 @@ import {
   type OnboardingDialogStep,
 } from "@/components/crm/client-onboarding-submit-dialog";
 import { SendContractSignatureDialog } from "@/components/crm/contracts/send-contract-signature-dialog";
+import { PedidoContratoAvanco } from "@/components/crm/pedido-contrato-dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DateInputBr } from "@/components/ui/date-input-br";
@@ -134,6 +135,17 @@ export function LeadDetailStageAdvance({
   const [error, setError] = useState<string | null>(null);
   const [sendDialogOpen, setSendDialogOpen] = useState(false);
   const [onboardingStep, setOnboardingStep] = useState<OnboardingDialogStep | null>(null);
+  // Proposta Enviada → Elaboração do Contrato (modo por arquivo, 09/12/2026): o avanço é o pedido do
+  // contrato, já preenchido pelo que a IA leu da proposta.
+  const [pedidoOpen, setPedidoOpen] = useState(false);
+
+  // Aviso do quadro ("Preencher o pedido do contrato") leva à ficha com ?pedido=1: abre o pedido.
+  useEffect(() => {
+    if (variant !== "cabecalho" || !canAdvance || currentStage !== "proposta_enviada" || !isDocumentUploadMode()) return;
+    if (new URLSearchParams(window.location.search).get("pedido") !== "1") return;
+    const timer = window.setTimeout(() => setPedidoOpen(true), 0);
+    return () => window.clearTimeout(timer);
+  }, [variant, canAdvance, currentStage]);
   // Depois de confirmar, a ficha leva alguns segundos para recarregar: o modal fica aberto dizendo
   // isso e fecha quando a etapa nova chega (teste de usabilidade de 08/12/2026: parecia travado).
   const [avancou, setAvancou] = useState<{ de: OpportunityStage; para: OpportunityStage } | null>(null);
@@ -233,6 +245,11 @@ export function LeadDetailStageAdvance({
         if (payload.transitionBlocker.actionKind === "open_billing") {
           setOpen(false);
           setOnboardingStep("faturamento");
+          return;
+        }
+        if (payload.transitionBlocker.actionKind === "open_contract_request") {
+          setOpen(false);
+          setPedidoOpen(true);
           return;
         }
         setBlocker(payload.transitionBlocker);
@@ -422,14 +439,12 @@ export function LeadDetailStageAdvance({
   };
 
   // Contrato Elaborado → Enviado acontece pelo envio para assinatura: o botão diz isso.
-  // Proposta Enviada → Elaboração do Contrato só faz sentido com o aceite do cliente: o botão pergunta
-  // isso (a recusa é "Marcar como perdido", ao lado).
+  // Proposta Enviada → Elaboração do Contrato: "Avançar" de sempre (09/12/2026: "Cliente aceitou a
+  // proposta" e "Avançar" eram a mesma coisa); no modo por arquivo ele abre o pedido do contrato.
   const advanceLabel = nextStage
     ? currentStage === "contrato_elaborado"
       ? STAGE_ACTION_LABELS.open_send_dialog
-      : currentStage === "proposta_enviada"
-        ? "Cliente aceitou a proposta"
-        : `Avançar para ${OPPORTUNITY_STAGE_LABELS[nextStage]}`
+      : `Avançar para ${OPPORTUNITY_STAGE_LABELS[nextStage]}`
     : null;
 
   // Contrato por arquivo: em Elaboração do Contrato quem leva o lead adiante é o "Marcar como pronto"
@@ -475,14 +490,19 @@ export function LeadDetailStageAdvance({
         >
           {loading ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />
-          ) : currentStage === "proposta_enviada" ? (
-            <ThumbsUp className="size-4" aria-hidden />
           ) : (
             <ArrowRight className="size-4" aria-hidden />
           )}
           {advanceLabel}
         </Button>
       ) : null}
+
+      <PedidoContratoAvanco
+        leadId={leadId}
+        open={pedidoOpen}
+        onOpenChange={setPedidoOpen}
+        onDone={() => startRefresh(() => router.refresh())}
+      />
 
       <SendContractSignatureDialog
         open={sendDialogOpen}

@@ -10,7 +10,7 @@ export const SALES_PIPELINE_COLUMNS: PipelineBoardColumn[] = [
   { stage: "levantamento_dados", title: "Levantamento de Dados" },
   { stage: "compilacao", title: "Compilação" },
   { stage: "revisao", title: "Revisão" },
-  { stage: "due_diligence_finalizada", title: "Due Diligence Finalizada" },
+  // "Due Diligence Finalizada" saiu do funil em 09/12/2026 (ver `etapaAtualDoFunil`).
   { stage: "reuniao", title: "Reunião" },
   { stage: "confeccao_proposta", title: "Elaboração da Proposta" },
   { stage: "proposta_enviada", title: "Proposta Enviada" },
@@ -33,7 +33,7 @@ const SALES_STAGES = new Set(SALES_PIPELINE_COLUMNS.map((c) => c.stage));
 const POS_STAGES = new Set(POS_VENDA_PIPELINE_COLUMNS.map((c) => c.stage));
 
 export function isSalesPipelineStage(etapa: OpportunityStage): boolean {
-  return SALES_STAGES.has(etapa);
+  return SALES_STAGES.has(etapa) || etapa === "due_diligence_finalizada";
 }
 
 export function isPosVendaPipelineStage(etapa: OpportunityStage): boolean {

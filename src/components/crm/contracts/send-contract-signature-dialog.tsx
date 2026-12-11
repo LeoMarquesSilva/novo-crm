@@ -1,8 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Plus, Send, TriangleAlert, X } from "lucide-react";
+import { Loader2, Plus, Send, Signature, TriangleAlert, X } from "lucide-react";
 
+import {
+  avisarPosicoesGravadas,
+  pinsDasPosicoes,
+  PosicoesEditor,
+  PosicoesResumo,
+  posicoesDosPins,
+  type PinNoEditor,
+  type SignatarioNoEditor,
+} from "@/components/crm/contracts/posicoes-editor";
 import { CrmSelectContent, CrmSelectItem } from "@/components/crm/crm-select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import type { PosicoesView } from "@/lib/crm/contrato-posicoes/posicoes-server";
 import { dialogSelectOutsideHandlers } from "@/lib/ui/base-ui-select-dialog";
 import { cn } from "@/lib/utils";
 
@@ -67,10 +77,34 @@ function initials(name: string): string {
     .toUpperCase();
 }
 
+async function buscarPosicoes(leadId: string): Promise<PosicoesView | null> {
+  try {
+    const res = await fetch(`/api/crm/leads/${encodeURIComponent(leadId)}/contrato/posicoes`, { cache: "no-store" });
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: PosicoesView } | null;
+    return res.ok && body?.ok ? (body.data ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Posições gravadas ligadas aos signatários da tela: sócio pelo sócio, cliente pela linha. */
+function pinsNaTela(view: PosicoesView, socios: FirmSignerOption[], linhas: ClientRow[]): PinNoEditor[] {
+  return pinsDasPosicoes(view.gravadas?.pins ?? [], (email) => {
+    const socio = socios.find((o) => o.key === email || o.emailOptions.includes(email));
+    if (socio) return `socio:${socio.key}`;
+    return linhas.find((r) => r.email.trim().toLowerCase() === email)?.id ?? `fora:${email}`;
+  });
+}
+
+function saoDeOutraVersao(view: PosicoesView): boolean {
+  return Boolean(view.gravadas?.pins.length && view.arquivo && view.gravadas.versionId !== view.arquivo.versionId);
+}
+
 /**
  * Envio do contrato para assinatura (D4Sign): sócios já preenchidos (com escolha do
- * e-mail), signatários do cliente sugeridos a partir do lead. Ao enviar, o lead vai para
- * Contrato Enviado; quando todos assinam, segue sozinho para Contrato Assinado.
+ * e-mail), signatários do cliente sugeridos a partir do lead e o lugar de cada rubrica e
+ * assinatura marcado sobre o PDF. Ao enviar, o lead vai para Contrato Enviado; quando todos
+ * assinam, segue sozinho para Contrato Assinado.
  */
 export function SendContractSignatureDialog({
   open,
@@ -96,6 +130,15 @@ export function SendContractSignatureDialog({
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [posicoesView, setPosicoesView] = useState<PosicoesView | null>(null);
+  const [posicoesError, setPosicoesError] = useState<string | null>(null);
+  const [pins, setPins] = useState<PinNoEditor[]>([]);
+  /** Posições gravadas em outra versão do arquivo: precisam ser conferidas antes de valer. */
+  const [pinsDeOutraVersao, setPinsDeOutraVersao] = useState(false);
+  /** Preenchido enquanto as páginas estão abertas: o estado anterior, para o Cancelar. */
+  const [pinsAntes, setPinsAntes] = useState<PinNoEditor[] | null>(null);
+  const [savingPins, setSavingPins] = useState(false);
+  const [editorPronto, setEditorPronto] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -104,11 +147,17 @@ export function SendContractSignatureDialog({
     setLoadError(null);
     setSendError(null);
     setConfirmCancel(false);
+    setPosicoesView(null);
+    setPosicoesError(null);
+    setPins([]);
+    setPinsDeOutraVersao(false);
+    setPinsAntes(null);
     void (async () => {
       try {
-        const res = await fetch(`/api/crm/leads/${encodeURIComponent(leadId)}/contrato/send-d4sign`, {
-          cache: "no-store",
-        });
+        const [res, posicoes] = await Promise.all([
+          fetch(`/api/crm/leads/${encodeURIComponent(leadId)}/contrato/send-d4sign`, { cache: "no-store" }),
+          buscarPosicoes(leadId),
+        ]);
         const json = (await res.json().catch(() => null)) as {
           ok?: boolean;
           error?: string;
@@ -128,11 +177,20 @@ export function SendContractSignatureDialog({
         setFirmOptions(options);
         setFirmRows(options.map((o) => ({ key: o.key, include: true, email: o.defaultEmail })));
         const suggestions = json.clientSuggestions ?? [];
-        setClients(
+        const rows: ClientRow[] =
           suggestions.length > 0
             ? suggestions.map((s) => ({ id: rowId(), name: s.name, email: s.email, foreign: s.foreign }))
-            : [{ id: rowId(), name: "", email: "", foreign: "0" }],
-        );
+            : [{ id: rowId(), name: "", email: "", foreign: "0" }];
+        setClients(rows);
+        if (!posicoes) {
+          setPosicoesError(
+            "Não foi possível carregar as posições de assinatura. Se houver posições gravadas, elas vão no envio.",
+          );
+          return;
+        }
+        setPosicoesView(posicoes);
+        setPins(pinsNaTela(posicoes, options, rows));
+        setPinsDeOutraVersao(saoDeOutraVersao(posicoes));
       } catch {
         if (active) setLoadError("Não foi possível preparar o envio.");
       } finally {
@@ -150,6 +208,120 @@ export function SendContractSignatureDialog({
     setClients((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   }
 
+  const arquivo = posicoesView?.arquivo ?? null;
+  const signatarios: SignatarioNoEditor[] = [
+    ...firmOptions.map((o, ordem) => ({
+      id: `socio:${o.key}`,
+      nome: o.name,
+      legenda: "Contratada · sócio",
+      avatarUrl: posicoesView?.signatarios.find((s) => s.email === o.key)?.avatarUrl ?? null,
+      ordem,
+    })),
+    ...clients.map((c, i) => ({
+      id: c.id,
+      nome: c.name.trim() || c.email.trim(),
+      legenda: "Contratante · cliente",
+      avatarUrl: null,
+      ordem: firmOptions.length + i,
+    })),
+  ].filter((s) =>
+    s.id.startsWith("socio:")
+      ? firmRows.find((r) => `socio:${r.key}` === s.id)?.include
+      : EMAIL_RE.test(clients.find((c) => c.id === s.id)?.email.trim() ?? ""),
+  );
+  const idsQueAssinam = new Set(signatarios.map((s) => s.id));
+  const pinsDoEnvio = pins.filter((p) => idsQueAssinam.has(p.signatarioId));
+  /** Sócio desmarcado: as posições dele ficam de fora, com aviso na tela. */
+  const sociosFora = firmOptions.filter(
+    (o) => !idsQueAssinam.has(`socio:${o.key}`) && pins.some((p) => p.signatarioId === `socio:${o.key}`),
+  );
+  /** De alguém do cliente que não está na lista (removido, sem e-mail ou marcado para outro e-mail). */
+  const pinsSemDono = pins.filter((p) => !p.signatarioId.startsWith("socio:") && !idsQueAssinam.has(p.signatarioId));
+  const emailsSemDono = [
+    ...new Set(pinsSemDono.filter((p) => p.signatarioId.startsWith("fora:")).map((p) => p.signatarioId.slice(5))),
+  ];
+  const semAssinatura = signatarios.filter(
+    (s) => !pinsDoEnvio.some((p) => p.signatarioId === s.id && p.tipo === "assinatura"),
+  );
+
+  function emailDoSignatario(id: string): string | null {
+    if (id.startsWith("socio:")) return id.slice(6);
+    if (id.startsWith("fora:")) return id.slice(5);
+    const email = clients.find((r) => r.id === id)?.email.trim().toLowerCase();
+    return email && EMAIL_RE.test(email) ? email : null;
+  }
+
+  /** Pin de linha sem e-mail válido (ou removida) não tem como ser gravado: salvar o apagaria. */
+  const temPinSemEmail = pins.some((p) => !emailDoSignatario(p.signatarioId));
+
+  async function recarregarPosicoes() {
+    const view = await buscarPosicoes(leadId);
+    if (!view) return;
+    setPosicoesView(view);
+    setPins(pinsNaTela(view, firmOptions, clients));
+    setPinsDeOutraVersao(saoDeOutraVersao(view));
+  }
+
+  async function gravarPins(next: PinNoEditor[]): Promise<boolean> {
+    if (!arquivo) return false;
+    setSavingPins(true);
+    setSendError(null);
+    try {
+      const res = await fetch(`/api/crm/leads/${encodeURIComponent(leadId)}/contrato/posicoes`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ versionId: arquivo.versionId, pins: posicoesDosPins(next, emailDoSignatario) }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+        gravadas?: PosicoesView["gravadas"];
+      } | null;
+      if (!res.ok || !json?.ok) {
+        // O arquivo mudou: carrega o novo, mantendo as posições da tela para conferir.
+        if (json?.code === "POSICOES_DESATUALIZADAS") {
+          const view = await buscarPosicoes(leadId);
+          if (view) setPosicoesView(view);
+          setSendError("O arquivo do contrato mudou. Confira as posições no arquivo novo e salve de novo.");
+          return false;
+        }
+        setSendError(json?.error ?? "Não foi possível salvar as posições.");
+        return false;
+      }
+      setPosicoesView((view) => (view ? { ...view, gravadas: json.gravadas ?? null } : view));
+      avisarPosicoesGravadas(leadId);
+      return true;
+    } catch {
+      setSendError("Erro de conexão ao salvar as posições. Tente de novo.");
+      return false;
+    } finally {
+      setSavingPins(false);
+    }
+  }
+
+  async function salvarPosicoes() {
+    if (!(await gravarPins(pins))) return;
+    setPinsDeOutraVersao(false);
+    setPinsAntes(null);
+  }
+
+  async function descartarPosicoesAntigas() {
+    if (!(await gravarPins([]))) return;
+    setPins([]);
+    setPinsDeOutraVersao(false);
+  }
+
+  /** Posições marcadas para um e-mail que não veio nas sugestões: entra na lista de quem assina. */
+  function incluirComoSignatario(email: string) {
+    const vazia = clients.find((r) => !r.email.trim());
+    const id = vazia?.id ?? rowId();
+    setClients((prev) =>
+      vazia ? prev.map((r) => (r.id === id ? { ...r, email } : r)) : [...prev, { id, name: "", email, foreign: "0" }],
+    );
+    setPins((prev) => prev.map((p) => (p.signatarioId === `fora:${email}` ? { ...p, signatarioId: id } : p)));
+  }
+
   function validate(): string | null {
     const filled = clients.filter((r) => r.email.trim());
     if (filled.length === 0) return "Informe pelo menos um e-mail de quem assina pelo cliente.";
@@ -157,6 +329,10 @@ export function SendContractSignatureDialog({
     if (invalid) return `E-mail inválido: ${invalid.email}`;
     const emails = filled.map((r) => r.email.trim().toLowerCase());
     if (new Set(emails).size !== emails.length) return "Há e-mails repetidos entre os signatários do cliente.";
+    if (pinsDeOutraVersao) {
+      return "As posições foram marcadas em outra versão do arquivo: confira ou descarte antes de enviar.";
+    }
+    if (pinsSemDono.length > 0) return "Há posições marcadas para quem não está na lista de signatários.";
     if (needsCancelConfirmation && !confirmCancel) return "Confirme o cancelamento do envio atual para reenviar.";
     return null;
   }
@@ -186,18 +362,36 @@ export function SendContractSignatureDialog({
           expectedStage: readiness?.stage,
           ...(needsCancelConfirmation ? { resend: { confirmCancelPrevious: true } } : {}),
           message: message.trim() || undefined,
+          // Sem isto (posições não carregadas), o servidor usa as gravadas.
+          ...(arquivo
+            ? {
+                posicoes: {
+                  versionId: arquivo.versionId,
+                  pins: posicoesDosPins(pinsDoEnvio, emailDoSignatario),
+                  vistasEm: posicoesView?.gravadas?.gravadoEm ?? null,
+                },
+              }
+            : {}),
         }),
       });
       const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
         error?: string;
+        code?: string;
         documentUuid?: string;
         linkContrato?: string | null;
       } | null;
       if (!res.ok || !json?.ok) {
+        // Alguém mexeu nas posições ou no arquivo: mostra como estão agora antes de tentar de novo.
+        if (json?.code === "POSICOES_MUDARAM" || json?.code === "POSICOES_DESATUALIZADAS") {
+          await recarregarPosicoes();
+        }
         setSendError(json?.error ?? `Erro ${res.status} ao enviar.`);
         return;
       }
+      // As posições salvas passam a ser as que saíram: o e-mail de quem assina pode ter sido trocado
+      // aqui, e um reenvio precisa achá-las na pessoa certa.
+      if (arquivo && pins.length > 0) await gravarPins(pins);
       onSent({ documentUuid: json.documentUuid ?? "", linkContrato: json.linkContrato ?? null });
       onOpenChange(false);
     } catch {
@@ -210,11 +404,74 @@ export function SendContractSignatureDialog({
   const blocked = readiness ? !readiness.canSend : true;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !sending && onOpenChange(next)} modal={false}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (sending || savingPins) return;
+        // Com as páginas abertas, fechar volta ao envio; com alterações, só os botões do rodapé.
+        if (!next && pinsAntes) {
+          if (pins === pinsAntes) setPinsAntes(null);
+          return;
+        }
+        onOpenChange(next);
+      }}
+      modal={false}
+    >
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+        className={cn(
+          pinsAntes
+            ? "flex h-[92dvh] w-[calc(100%-1rem)] flex-col gap-3 p-4 sm:max-w-5xl sm:p-5"
+            : "max-h-[90dvh] overflow-y-auto sm:max-w-2xl",
+        )}
         {...dialogSelectOutsideHandlers()}
       >
+        {pinsAntes && arquivo ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Onde cada um assina</DialogTitle>
+              <DialogDescription>
+                {leadName ? `${leadName} · ` : ""}Versão {arquivo.versionNumber} do contrato. Nada é enviado agora.
+              </DialogDescription>
+            </DialogHeader>
+            <PosicoesEditor
+              leadId={leadId}
+              versionId={arquivo.versionId}
+              signatarios={signatarios}
+              pins={pins}
+              onChange={setPins}
+              onProntoParaSalvar={setEditorPronto}
+            />
+            {sendError ? (
+              <p className="text-v2-body-sm text-danger-text" role="alert">
+                {sendError}
+              </p>
+            ) : null}
+            <DialogFooter className="flex-row justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={savingPins}
+                onClick={() => {
+                  setPins(pinsAntes);
+                  setPinsAntes(null);
+                  setSendError(null);
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                className="gap-2"
+                disabled={savingPins || !editorPronto}
+                onClick={() => void salvarPosicoes()}
+              >
+                {savingPins ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+                Salvar e voltar ao envio
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
         <DialogHeader>
           <DialogTitle>{readiness?.isResend ? "Reenviar contrato para assinatura" : "Enviar contrato para assinatura"}</DialogTitle>
           <DialogDescription>
@@ -373,13 +630,126 @@ export function SendContractSignatureDialog({
                   </div>
                 ))}
               </div>
-              {clients.filter((r) => r.email.trim()).length > 1 ? (
+              {!arquivo && clients.filter((r) => r.email.trim()).length > 1 ? (
                 <p className="text-v2-caption text-muted-foreground">
                   Com mais de um signatário do cliente, a posição de assinatura marcada no contrato vale só para o
                   primeiro; os demais assinam onde a D4Sign indicar.
                 </p>
               ) : null}
             </section>
+
+            {posicoesError ? (
+              <p className="flex items-start gap-2 rounded-(--radius-v2-md) border border-warning-border bg-warning-bg px-3 py-2 text-v2-caption text-warning-text">
+                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                {posicoesError}
+              </p>
+            ) : null}
+
+            {arquivo ? (
+              <section className="space-y-2.5">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <p className="text-v2-body-sm-medium text-foreground">Onde cada um assina</p>
+                    <p className="text-v2-caption text-muted-foreground">
+                      Escolha nas páginas do contrato o lugar da rubrica e da assinatura.
+                    </p>
+                  </div>
+                  {arquivo.pdf ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      disabled={sending || savingPins || signatarios.length === 0 || temPinSemEmail}
+                      title={temPinSemEmail ? "Corrija o e-mail ou apague as posições de quem ficou sem ele." : undefined}
+                      onClick={() => {
+                        setSendError(null);
+                        setEditorPronto(false);
+                        setPinsAntes(pins);
+                      }}
+                    >
+                      <Signature className="size-3.5" aria-hidden />
+                      {pins.length > 0 ? "Ajustar posições" : "Marcar no contrato"}
+                    </Button>
+                  ) : null}
+                </div>
+
+                {pinsDeOutraVersao ? (
+                  <div className="space-y-2 rounded-(--radius-v2-md) border border-warning-border bg-warning-bg px-3 py-2.5 text-v2-caption text-warning-text">
+                    <p>
+                      O arquivo mudou depois que as posições foram marcadas.{" "}
+                      {arquivo.pdf ? "Confira no arquivo atual e salve, ou descarte." : "Descarte para enviar sem elas."}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={sending || savingPins}
+                      onClick={() => void descartarPosicoesAntigas()}
+                    >
+                      Descartar posições
+                    </Button>
+                  </div>
+                ) : !arquivo.pdf ? (
+                  <p className="rounded-(--radius-v2-md) border border-info-border bg-info-bg px-3 py-2.5 text-v2-caption text-info-text">
+                    O contrato anexado é um Word. Para escolher o lugar das assinaturas, anexe o PDF na aba Contrato. Se
+                    enviar assim, a D4Sign reúne as assinaturas na folha que ela acrescenta no fim.
+                  </p>
+                ) : pins.length === 0 ? (
+                  <p className="rounded-(--radius-v2-md) border border-dashed border-border-strong bg-surface-subtle px-3 py-2.5 text-v2-caption text-muted-foreground">
+                    Nada marcado. Se enviar assim, a D4Sign reúne as assinaturas na folha que ela acrescenta no fim.
+                  </p>
+                ) : (
+                  <div className="rounded-(--radius-v2-md) border border-neutral-200 bg-white px-3 py-2.5">
+                    <PosicoesResumo signatarios={signatarios} pins={pinsDoEnvio} />
+                    {pinsDoEnvio.length > 0 && semAssinatura.length > 0 ? (
+                      <p className="mt-2 text-v2-caption text-warning-text">
+                        Sem lugar de assinatura marcado: {semAssinatura.map((s) => s.nome).join(", ")}.
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+
+                {sociosFora.length > 0 ? (
+                  <p className="text-v2-caption text-warning-text">
+                    Ficam de fora as posições de quem foi desmarcado: {sociosFora.map((s) => s.name).join(", ")}.
+                  </p>
+                ) : null}
+
+                {!pinsDeOutraVersao && pinsSemDono.length > 0 ? (
+                  <div className="space-y-2 rounded-(--radius-v2-md) border border-warning-border bg-warning-bg px-3 py-2.5 text-v2-caption text-warning-text">
+                    <p>
+                      Há {pinsSemDono.length === 1 ? "1 posição marcada" : `${pinsSemDono.length} posições marcadas`} para
+                      quem não está na lista de signatários
+                      {emailsSemDono.length > 0 ? `: ${emailsSemDono.join(", ")}` : ""}.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {emailsSemDono.map((email) => (
+                        <Button
+                          key={email}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={sending}
+                          onClick={() => incluirComoSignatario(email)}
+                        >
+                          Incluir {email}
+                        </Button>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={sending}
+                        onClick={() => setPins((prev) => prev.filter((p) => !pinsSemDono.some((s) => s.uid === p.uid)))}
+                      >
+                        Apagar essas posições
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
 
             <div className="space-y-1.5">
               <Label htmlFor="send-contract-message">Mensagem no e-mail da D4Sign (opcional)</Label>
@@ -423,7 +793,7 @@ export function SendContractSignatureDialog({
           </Button>
           <Button
             type="button"
-            disabled={loading || Boolean(loadError) || blocked || sending}
+            disabled={loading || Boolean(loadError) || blocked || sending || savingPins}
             onClick={() => void handleSend()}
             className={cn("gap-2")}
           >
@@ -431,6 +801,8 @@ export function SendContractSignatureDialog({
             {sending ? "Gerando e enviando…" : readiness?.isResend ? "Reenviar para assinatura" : "Enviar para assinatura"}
           </Button>
         </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

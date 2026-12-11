@@ -3,6 +3,7 @@ import { summarizeImportedComponents } from "@/lib/contract-import/summarize-ext
 import { normalizePracticeAreaKey } from "@/lib/crm/area-keys-alignment";
 import { CRM_PRACTICE_AREAS } from "@/lib/crm/crm-areas";
 import { TRIBUTACAO_ENGLOBANDO, TRIBUTACAO_LIQUIDO } from "@/lib/crm/proposta-tributacao";
+import type { DetalhesProposta } from "./detalhes-proposta";
 
 /** Campo do lead que a leitura da proposta pode preencher. */
 export type CampoDaLeitura = { code: string; rotulo: string; valor: string };
@@ -23,16 +24,19 @@ function areaDoCrm(raw: string): string | null {
  * responsável não digita de novo e o pedido do contrato já sai preenchido. Puro: quem grava decide
  * não sobrescrever o que alguém já preencheu à mão.
  *
- * - objeto da proposta ← objeto lido;
+ * - objeto da proposta ← objeto com os serviços (leitura própria da proposta); sem ela, o objeto curto;
  * - tributação ← honorários com ou sem tributos;
  * - 1º vencimento ← primeiro faturamento lido;
  * - honorários e vencimentos do pedido do contrato (`cc_valores`) ← cobranças lidas, uma por linha;
- * - áreas da proposta ← áreas lidas (só as áreas do CRM).
+ * - áreas da proposta ← áreas lidas e áreas dos serviços (só as áreas do CRM).
  */
-export function camposDaLeituraDaProposta(extraction: ContractImportExtraction): CampoDaLeitura[] {
+export function camposDaLeituraDaProposta(
+  extraction: ContractImportExtraction,
+  detalhes?: DetalhesProposta | null,
+): CampoDaLeitura[] {
   const campos: CampoDaLeitura[] = [];
 
-  const objeto = extraction.extras?.objectText?.trim();
+  const objeto = detalhes?.objeto?.trim() || extraction.extras?.objectText?.trim();
   if (objeto) campos.push({ code: "cp_objeto_proposta", rotulo: "Objeto da proposta", valor: objeto });
 
   if (extraction.taxMode === "included") {
@@ -53,7 +57,9 @@ export function camposDaLeituraDaProposta(extraction: ContractImportExtraction):
 
   const areas = [
     ...new Set(
-      extraction.areas.map((area) => areaDoCrm(area.areaKey ?? "")).filter((area): area is string => Boolean(area)),
+      [...extraction.areas.map((area) => area.areaKey ?? ""), ...(detalhes?.servicos ?? []).map((s) => s.area)]
+        .map((area) => areaDoCrm(area))
+        .filter((area): area is string => Boolean(area)),
     ),
   ];
   if (areas.length) campos.push({ code: "cp_areas_objeto", rotulo: "Áreas da proposta", valor: areas.join(", ") });

@@ -133,7 +133,7 @@ function reuniaoQuando(data: BuildDueWhatsappMessageInput): string {
 export function buildDueWhatsappValues(
   data: BuildDueWhatsappMessageInput,
   avisos?: string | null,
-  extras: { link?: string | null; now?: Date } = {},
+  extras: { link?: string | null; now?: Date; responsaveis?: string | null } = {},
 ): WhatsappTemplateValues {
   const due_time = data.horario_entrega_due ? ` às ${fmtHora(data.horario_entrega_due)}` : "";
   const link = extras.link?.trim() ?? "";
@@ -151,6 +151,8 @@ export function buildDueWhatsappValues(
     origem: buildOrigemLeadSection(data),
     prazo_due: `${fmtDataPt(data.data_entrega_due)}${due_time}`,
     areas: data.areas_analise.join(", "),
+    // Quem faz o levantamento de cada área (marcado no grupo); sem as tarefas, só as áreas.
+    responsaveis: extras.responsaveis?.trim() || data.areas_analise.map((area) => `- *${area}*`).join("\n"),
     reuniao_local: data.local_reuniao,
     reuniao_data: fmtDataPt(data.data_reuniao),
     reuniao_horario: fmtHora(data.horario_reuniao) || "Não informado",
@@ -165,7 +167,7 @@ export function buildDueWhatsappValues(
  */
 export function buildDueWhatsappMessage(
   data: BuildDueWhatsappMessageInput,
-  extras: { avisos?: string | null; link?: string | null; now?: Date } = {},
+  extras: { avisos?: string | null; link?: string | null; now?: Date; responsaveis?: string | null } = {},
 ) {
   return renderWhatsappTemplate(
     WHATSAPP_TEMPLATE_DEFS[newLeadWhatsappTemplateKey(data)].defaultBody,

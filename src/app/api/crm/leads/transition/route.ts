@@ -15,7 +15,6 @@ import {
   collectPriorMeetingValues,
   computeLeadIntakeRequirement,
   dedupeConfeccaoPropostaDefinitionsByNormalizedLabel,
-  extractMeetingValuesFromFields,
   filterConfeccaoContratoTransitionDefinitions,
   filterConfeccaoPropostaTransitionDefinitions,
   filterPropostaEnviadaDuplicateLinkFields,
@@ -24,7 +23,6 @@ import {
   listBlockingCustomFields,
   mapDbFieldToDefinition,
   mergeFieldValuesFromDb,
-  mergeMeetingValues,
   stageUsesTransitionFields,
   valueJsonToFormValue,
 } from "@/lib/crm/compute-transition-requirements";
@@ -501,13 +499,20 @@ export async function POST(request: Request) {
       revisionCycleForNotify = dueRevisionCycle + 1;
     }
 
-    if (nextStage === "due_diligence_finalizada" && pipeline === "vendas" && row.havera_due_diligence) {
+    // Revisão → Reunião encerra a due (a etapa "Due Diligence Finalizada" saiu do funil em 09/12/2026):
+    // só com todas as áreas aprovadas no ciclo atual (ou sem revisão, quando nenhuma área tem processos).
+    if (
+      nextStage === "reuniao" &&
+      dbEtapa === "revisao" &&
+      pipeline === "vendas" &&
+      row.havera_due_diligence
+    ) {
       const cycle = dueRevisionCycle;
       if (cycle < 1) {
         return NextResponse.json(
           {
             ok: false,
-            errors: ["A negociação precisa ter passado por Revisão antes de finalizar a DUE."],
+            errors: ["A negociação precisa ter passado por Revisão antes de ir para Reunião."],
           },
           { status: 422 },
         );
@@ -517,9 +522,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             ok: false,
-            errors: [
-              "Todas as áreas devem aprovar a revisão da DUE antes de mover para Due Diligence Finalizada.",
-            ],
+            errors: ["Todas as áreas devem aprovar a revisão da DUE antes de ir para Reunião."],
           },
           { status: 422 },
         );
@@ -697,37 +700,6 @@ export async function POST(request: Request) {
         data_reuniao: leadIntake.data_reuniao.trim(),
         horario_reuniao: horaSql,
       };
-    } else if (nextStage === "due_diligence_finalizada" && pipeline === "vendas") {
-      const extracted = extractMeetingValuesFromFields(
-        defs.map((field) => ({
-          field_code: field.field_code,
-          label: field.label,
-          value: mergedFormValues[field.field_code],
-        })),
-      );
-      const { data: intakeForDue } = await supabase
-        .from("lead_intakes")
-        .select("local_reuniao, data_reuniao, horario_reuniao")
-        .eq("oportunidade_id", opportunityId)
-        .maybeSingle();
-      const mergedMeeting = mergeMeetingValues(
-        intakeForDue
-          ? {
-              local_reuniao: intakeForDue.local_reuniao as string | null,
-              data_reuniao: intakeForDue.data_reuniao as string | null,
-              horario_reuniao: intakeForDue.horario_reuniao as string | null,
-            }
-          : null,
-        extracted,
-      );
-      if (mergedMeeting.local_reuniao && mergedMeeting.data_reuniao && mergedMeeting.horario_reuniao) {
-        const hora = mergedMeeting.horario_reuniao;
-        atomicLeadIntake = {
-          local_reuniao: mergedMeeting.local_reuniao,
-          data_reuniao: mergedMeeting.data_reuniao,
-          horario_reuniao: hora.length === 5 && hora.includes(":") ? `${hora}:00` : hora,
-        };
-      }
     }
 
     const atomicFieldValues: Array<{

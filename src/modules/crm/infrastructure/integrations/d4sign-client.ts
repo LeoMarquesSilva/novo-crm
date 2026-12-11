@@ -1,10 +1,13 @@
 import type { D4SignEnv } from "@/lib/d4sign/env";
 import { logD4SignApiCall } from "@/lib/d4sign/api-usage";
+import { fetchComChavesD4Sign } from "@/lib/d4sign/chaves";
+import { D4SignPinsError } from "@/lib/d4sign/pins-error";
 import {
   resolvePinsToLastPage,
   SIGNATURE_PAGE_LAST,
   type ContratoSignaturePin,
 } from "@/lib/crm/contrato-signature-pins";
+import { IntegrationError } from "@/lib/http/api-errors";
 import { fetchWithTimeout } from "@/lib/http/fetch-with-timeout";
 
 // ─── Tipos de resposta D4Sign ──────────────────────────────────────────────
@@ -247,6 +250,11 @@ export interface D4SignSendDocumentInput {
    * Chamados via `addpins` ANTES do `sendtosigner`.
    */
   pins?: D4SignPinInput[];
+  /**
+   * Chamado com o documento já montado (signatários e pins) e antes do `sendtosigner`. Se lançar,
+   * nada é enviado. Usado no reenvio para só então cancelar o documento anterior.
+   */
+  beforeSend?: (documentUuid: string) => Promise<void>;
 }
 
 export interface D4SignSendDocumentResult {
@@ -257,6 +265,20 @@ export interface D4SignSendDocumentResult {
   primarySignatureLink: string | null;
   /** Todos os links obtidos via API signaturelink */
   signatureLinks: { email: string; keySigner: string; link: string }[];
+}
+
+/**
+ * O que a tela mostra quando a D4Sign recusa uma chamada. Estourar a cota por hora volta como
+ * 401 ("Esta chave da API já atingiu o tempo limite para este método"), não como 429.
+ */
+function mensagemDeRecusaD4Sign(status: number, detalhe: string): string {
+  if (status === 429 || /tempo limite/i.test(detalhe)) {
+    return "A D4Sign atingiu o limite de chamadas por hora. Aguarde cerca de 1 hora e tente de novo.";
+  }
+  if (status === 401) {
+    return "A D4Sign recusou o acesso (erro 401), o que costuma ser o limite de chamadas por hora. Aguarde cerca de 1 hora e tente de novo.";
+  }
+  return `A D4Sign recusou o pedido (erro ${status}). Tente de novo em alguns minutos.`;
 }
 
 export class D4SignConnector {
@@ -280,23 +302,25 @@ export class D4SignConnector {
     return s ? `?${s}` : "";
   }
 
-  /** Wrapper de fetch com log de quota (10 req/h global D4Sign). */
+  /** Wrapper de fetch: log de quota e troca de chave quando a D4Sign recusa (`chaves.ts`). */
   private async d4Fetch(
     url: string,
-    init?: RequestInit,
+    init: RequestInit = {},
     endpoint = "unknown",
     source = "connector",
   ): Promise<Response> {
-    const method = (init?.method ?? "GET").toUpperCase();
-    let res: Response;
-    try {
-      res = await fetchWithTimeout(url, init, 20_000);
-    } catch (err) {
-      logD4SignApiCall({ endpoint, method, source, httpStatus: null });
-      throw err;
-    }
-    logD4SignApiCall({ endpoint, method, source, httpStatus: res.status });
-    return res;
+    const method = (init.method ?? "GET").toUpperCase();
+    return fetchComChavesD4Sign(url, init, async (alvo, opcoes) => {
+      let res: Response;
+      try {
+        res = await fetchWithTimeout(alvo, opcoes, 20_000);
+      } catch (err) {
+        logD4SignApiCall({ endpoint, method, source, httpStatus: null });
+        throw err;
+      }
+      logD4SignApiCall({ endpoint, method, source, httpStatus: res.status });
+      return res;
+    });
   }
 
   private async parseJsonResponse(res: Response): Promise<unknown> {
@@ -315,7 +339,12 @@ export class D4SignConnector {
         typeof (body as { message: unknown }).message === "string"
           ? (body as { message: string }).message
           : text.slice(0, 300);
-      throw new Error(`D4Sign HTTP ${res.status}: ${msg}`);
+      throw new IntegrationError(
+        "d4sign",
+        mensagemDeRecusaD4Sign(res.status, msg),
+        `D4Sign HTTP ${res.status}: ${msg}`,
+        res.status,
+      );
     }
     return body;
   }
@@ -597,7 +626,11 @@ export class D4SignConnector {
       "documents/addpins",
       "send",
     );
-    await this.parseJsonResponse(res);
+    // Sucesso documentado: `{ "message": "success" }`. Qualquer outra resposta conta como falha.
+    const body = (await this.parseJsonResponse(res)) as { message?: unknown } | null;
+    if (typeof body?.message !== "string" || !/success/i.test(body.message)) {
+      throw new Error(`Resposta inesperada do addpins: ${JSON.stringify(body)?.slice(0, 200)}`);
+    }
   }
 
   /**
@@ -1089,10 +1122,12 @@ export class D4SignConnector {
       input.signers,
     );
 
-    // Posiciona pins na última página (folha de assinaturas) ANTES de enviar
+    // Pins ANTES de enviar. Se a D4Sign não gravar, o envio para aqui: o contrato não pode chegar
+    // aos signatários sem os lugares de assinatura escolhidos.
     if (input.pins && input.pins.length > 0) {
       try {
         let pinsToApply = input.pins as ContratoSignaturePin[];
+        // Página 0 = folha de assinaturas do Word do montador (última página).
         const needsLastPage = pinsToApply.some(
           (p) => p.page === SIGNATURE_PAGE_LAST || p.page <= 0,
         );
@@ -1107,9 +1142,15 @@ export class D4SignConnector {
         }
         await this.addPinsToDocument(documentUuid, pinsToApply);
       } catch (e) {
-        console.warn("[D4Sign] addpins falhou (não bloqueia envio):", e instanceof Error ? e.message : e);
+        throw new D4SignPinsError(
+          documentUuid,
+          e instanceof Error ? e.message : String(e),
+          e instanceof IntegrationError ? e.publicMessage : null,
+        );
       }
     }
+
+    await input.beforeSend?.(documentUuid);
 
     await this.sendToSigner(documentUuid, {
       message: input.message,

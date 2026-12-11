@@ -15,6 +15,7 @@ import { fieldOptionsFromDb } from "@/lib/crm/pipeline-field-values";
 import { buildContratoDocumentSnapshot, loadDefaultContratoTemplate } from "@/lib/crm/proposta-document-data";
 import { areasTextoLivreDaProposta } from "@/lib/crm/proposta-escopo-livre";
 import { recordLeadActivityEvent } from "@/lib/crm/record-lead-activity";
+import { buildAtomicTransitionRpcArgs } from "@/lib/crm/atomic-transition";
 import { formatDateYmdBr, saoPauloMidnightIso } from "@/lib/format-datetime";
 import { PublicError } from "@/lib/http/api-errors";
 import { overlayOfficialAvatars } from "@/lib/official-photos/overlay";
@@ -23,9 +24,13 @@ import type { Json } from "@/lib/supabase/database.types";
 import type { OpportunityStage } from "@/modules/crm/domain/entities";
 import { parseContratoLeituraIa, type ContratoLeituraIa } from "./leitura-ia-view";
 import { summarizeImportedComponents } from "@/lib/contract-import/summarize-extraction";
+import { servicosPorArea } from "@/lib/crm/proposta-arquivo/detalhes-proposta";
 import {
   buildPedidoContratoDefaults,
+  instrumentoPeloTipoDoLead,
+  opcaoDePagamento,
   parsePedidoContratoGravado,
+  tipoDePagamentoDasCobrancas,
   PEDIDO_CONTRATO_DATA_KEY,
   PEDIDO_CONTRATO_FIELD_CODES,
   pedidoObservacaoResumo,
@@ -67,8 +72,18 @@ export type PedidoContratoView = {
     objetoProposta: string;
     areas: Array<{ area: string; textoLivre: string; investimentoLivre: string; blocosCatalogo: number }>;
     proposta: { versionId: string; versionNumber: number; filename: string; at: string } | null;
-    /** O que a IA leu da proposta anexada (09/12/2026): honorários e objeto para o pedido. */
-    leituraProposta: { honorarios: string[]; objeto: string; reajuste: string; lidaEm: string } | null;
+    /** O que a IA leu da proposta anexada (09/12/2026): serviços, honorários e objeto para o pedido. */
+    leituraProposta: {
+      honorarios: string[];
+      objeto: string;
+      reajuste: string;
+      servicos: Array<{ area: string; servicos: string[] }>;
+      /** Valores que a leitura sugere para o pedido (a janela marca "da proposta" enquanto não mudam). */
+      vigencia: string;
+      tipoPagamento: string;
+      primeiroVencimento: string;
+      lidaEm: string;
+    } | null;
   };
   campos: Record<keyof typeof PEDIDO_CONTRATO_FIELD_CODES, PedidoCampo>;
   defaults: ReturnType<typeof buildPedidoContratoDefaults>;
@@ -158,7 +173,7 @@ export async function loadPedidoContratoView(
 ): Promise<PedidoContratoView | null> {
   const { data: op, error: opError } = await supabase
     .from("oportunidades")
-    .select("id, etapa, solicitante_nome")
+    .select("id, etapa, solicitante_nome, tipo")
     .eq("id", params.oportunidadeId)
     .maybeSingle();
   if (opError) throw opError;
@@ -213,6 +228,12 @@ export async function loadPedidoContratoView(
   const latestProposal = proposalVersions.find((v) => v.file_available) ?? null;
   const leituraDaProposta = parseContratoLeituraIa(latestProposal?.upload?.aiReading);
   const extracaoDaProposta = leituraDaProposta?.status === "read" ? leituraDaProposta.extraction : null;
+  const detalhesDaProposta = leituraDaProposta?.status === "read" ? (leituraDaProposta.detalhesProposta ?? null) : null;
+  // Tipo de pagamento: primeiro pelas cobranças estruturadas; sem opção que bata, pelo texto lido.
+  const opcoesDePagamento = defs.get(PEDIDO_CONTRATO_FIELD_CODES.tipoPagamento)?.options ?? [];
+  const tipoPagamentoLido =
+    opcaoDePagamento(tipoDePagamentoDasCobrancas(extracaoDaProposta), opcoesDePagamento) ||
+    opcaoDePagamento(detalhesDaProposta?.tipoPagamento, opcoesDePagamento);
 
   const campos = Object.fromEntries(
     (Object.entries(PEDIDO_CONTRATO_FIELD_CODES) as Array<[keyof typeof PEDIDO_CONTRATO_FIELD_CODES, string]>).map(
@@ -244,7 +265,19 @@ export async function loadPedidoContratoView(
       leituraProposta: extracaoDaProposta
         ? {
             honorarios: summarizeImportedComponents(extracaoDaProposta).filter((linha) => linha.trim()),
-            objeto: extracaoDaProposta.extras?.objectText?.trim() ?? "",
+            objeto:
+              leituraDaProposta?.status === "read" && leituraDaProposta.detalhesProposta?.objeto
+                ? leituraDaProposta.detalhesProposta.objeto
+                : (extracaoDaProposta.extras?.objectText?.trim() ?? ""),
+            servicos:
+              leituraDaProposta?.status === "read" && leituraDaProposta.detalhesProposta
+                ? servicosPorArea(leituraDaProposta.detalhesProposta)
+                : [],
+            vigencia: detalhesDaProposta?.vigencia?.trim() ?? "",
+            tipoPagamento: tipoPagamentoLido,
+            primeiroVencimento: /^\d{4}-\d{2}-\d{2}/.test(extracaoDaProposta.firstInvoiceAt ?? "")
+              ? extracaoDaProposta.firstInvoiceAt!.slice(0, 10)
+              : "",
             reajuste: extracaoDaProposta.adjustmentIndex?.trim() ?? "",
             lidaEm: leituraDaProposta!.readAt,
           }
@@ -269,6 +302,13 @@ export async function loadPedidoContratoView(
       areasTexto: areas,
       decisor,
       reajusteDaProposta: extracaoDaProposta?.adjustmentIndex ?? null,
+      vigenciaDaProposta: detalhesDaProposta?.vigencia ?? null,
+      tipoPagamentoDaProposta: tipoPagamentoLido,
+      objetoDaProposta: detalhesDaProposta?.objeto ?? null,
+      instrumentoSugerido: instrumentoPeloTipoDoLead(
+        (op as { tipo?: string | null }).tipo ?? null,
+        defs.get(PEDIDO_CONTRATO_FIELD_CODES.tipoInstrumento)?.options ?? [],
+      ),
     }),
     pedido: gravado,
     gestorNome: usuarios.find((u) => u.id === gestorId)?.nome ?? null,
@@ -300,7 +340,7 @@ export async function enviarPedidoContrato(
     input: PedidoContratoInput;
     viewer: { authUserId: string; appUserId: string; role: CrmActor["role"]; appArea: string | null; nome: string | null };
   },
-): Promise<{ reviewTaskId: string; atualizado: boolean }> {
+): Promise<{ reviewTaskId: string; atualizado: boolean; avancou: boolean }> {
   const { oportunidadeId, input, viewer } = params;
   const { data: op, error: opError } = await supabase
     .from("oportunidades")
@@ -309,11 +349,52 @@ export async function enviarPedidoContrato(
     .maybeSingle();
   if (opError) throw opError;
   if (!op) throw new PublicError("Negociação não encontrada.", 404);
-  if (op.etapa !== "confeccao_contrato") {
-    throw new PublicError("O pedido do contrato é enviado em Elaboração do Contrato.", 422);
+  // Em Proposta Enviada (09/12/2026), o pedido é o que leva o lead para Elaboração do Contrato.
+  if (op.etapa !== "confeccao_contrato" && op.etapa !== "proposta_enviada") {
+    throw new PublicError("O pedido do contrato é enviado ao sair de Proposta Enviada ou em Elaboração do Contrato.", 422);
   }
   const bloqueio = await documentoArquivoBloqueio(supabase, oportunidadeId);
   if (bloqueio) throw new PublicError(bloqueio, 422);
+
+  let avancou = false;
+  if (op.etapa === "proposta_enviada") {
+    const nowTransition = new Date().toISOString();
+    const { data: atomicRow, error: atomicError } = await supabase
+      .rpc(
+        "transition_opportunity_atomic",
+        buildAtomicTransitionRpcArgs({
+          opportunityId: oportunidadeId,
+          expectedStage: "proposta_enviada",
+          nextStage: "confeccao_contrato",
+          changedBy: viewer.appUserId,
+          update: { updated_at: nowTransition },
+          leadIntake: null,
+          fieldValues: [],
+        }),
+      )
+      .single();
+    if (atomicError) {
+      throw new PublicError(
+        atomicError.code === "40001"
+          ? "A etapa do lead mudou enquanto você preenchia. Atualize a tela e tente de novo."
+          : "Não foi possível levar o lead para Elaboração do Contrato. Tente de novo.",
+        409,
+      );
+    }
+    avancou = true;
+    if (atomicRow?.transition_id) {
+      await recordLeadActivityEvent(supabase, {
+        oportunidadeId,
+        kind: "etapa_alterada",
+        title: "Etapa alterada",
+        detail: "Proposta aceita: pedido do contrato enviado à equipe de contratos.",
+        etapa: "confeccao_contrato",
+        actorAppUserId: viewer.appUserId,
+        sourceId: `trans:${atomicRow.transition_id}`,
+        metadata: { from: "proposta_enviada", to: "confeccao_contrato", trigger: "contract_request" },
+      });
+    }
+  }
 
   const existingTask = await loadReviewTask(supabase, oportunidadeId);
   if (existingTask?.status === "concluido") {
@@ -456,5 +537,5 @@ export async function enviarPedidoContrato(
     metadata: { review_task_id: taskId, prazo: input.prazo },
   });
 
-  return { reviewTaskId: taskId, atualizado: Boolean(existingTask) };
+  return { reviewTaskId: taskId, atualizado: Boolean(existingTask), avancou };
 }

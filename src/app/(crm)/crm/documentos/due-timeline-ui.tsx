@@ -430,7 +430,7 @@ export function DueTimelineSection({
     {
       fase: {
         key: "finalizada",
-        titulo: "Due Diligence Finalizada",
+        titulo: "Due concluída",
         inicioIso: finalizadaIso,
         fimIso: finalizadaIso,
         duracaoMs: null,

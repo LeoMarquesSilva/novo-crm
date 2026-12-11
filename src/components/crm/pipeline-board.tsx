@@ -6,6 +6,7 @@ import {
   type OnboardingDialogStep,
 } from "@/components/crm/client-onboarding-submit-dialog";
 import { SendContractSignatureDialog } from "@/components/crm/contracts/send-contract-signature-dialog";
+import { PedidoContratoAvanco } from "@/components/crm/pedido-contrato-dialog";
 import { useCrmActor } from "@/components/crm/crm-session-context";
 import { STAGE_ACTION_LABELS } from "@/lib/crm/stage-actions";
 import type { StageActionKind } from "@/modules/crm/domain/stage-transition-rules";
@@ -166,8 +167,7 @@ function stageLikelyNeedsRequiredModal(
   if (
     nextStage === "reuniao" ||
     nextStage === "confeccao_proposta" ||
-    nextStage === "confeccao_contrato" ||
-    nextStage === "due_diligence_finalizada"
+    nextStage === "confeccao_contrato"
   ) {
     return true;
   }
@@ -385,6 +385,8 @@ export function PipelineBoard({
   const [boardError, setBoardError] = useState<BoardError | null>(null);
   /** Lead em Contrato Elaborado cujo envio para assinatura está aberto. */
   const [sendDialogLead, setSendDialogLead] = useState<Oportunidade | null>(null);
+  /** Lead em Proposta Enviada com o pedido do contrato aberto (arrastou para Elaboração do Contrato). */
+  const [pedidoLead, setPedidoLead] = useState<Oportunidade | null>(null);
   /** Lead do pós-venda com o cadastro do cliente ou os dados do faturamento abertos no modal. */
   const [onboardingDialogLead, setOnboardingDialogLead] = useState<{
     lead: Oportunidade;
@@ -691,6 +693,10 @@ export function PipelineBoard({
           }
           if (data.transitionBlocker.actionKind === "open_billing") {
             setOnboardingDialogLead({ lead: item, step: "faturamento" });
+            return;
+          }
+          if (data.transitionBlocker.actionKind === "open_contract_request") {
+            setPedidoLead(item);
             return;
           }
           setBoardError({
@@ -1009,7 +1015,7 @@ export function PipelineBoard({
           isReuniaoConfeccaoModal ? (
             <SectionCard
               icon={Calendar}
-              title="Reunião (due diligence finalizada)"
+              title="Reunião com o cliente"
               subtitle="Confirme local, data e horário já informados. Altere só se precisar."
             >
               <div className="space-y-1.5">
@@ -1085,7 +1091,7 @@ export function PipelineBoard({
           ) : (
             <SectionCard
               icon={Calendar}
-              title="Reunião (due diligence finalizada)"
+              title="Reunião com o cliente"
               subtitle="Confirme local, data e horário já informados. Altere só se precisar."
             >
               <div className="space-y-1.5">
@@ -1488,6 +1494,24 @@ export function PipelineBoard({
           onSent={() => {
             setSendDialogLead(null);
             onDataChange?.();
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      {pedidoLead ? (
+        <PedidoContratoAvanco
+          leadId={pedidoLead.id}
+          open
+          onOpenChange={(open) => {
+            if (!open) setPedidoLead(null);
+          }}
+          onDone={() => {
+            const lead = pedidoLead;
+            setPedidoLead(null);
+            setBoardItems((prev) => prev.map((i) => (i.id === lead.id ? { ...i, etapa: "confeccao_contrato" } : i)));
+            onDataChange?.();
+            onAfterTransition?.({ opportunityId: lead.id, from: lead.etapa, to: "confeccao_contrato" });
             router.refresh();
           }}
         />

@@ -7,6 +7,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/components/crm/contracts/send-contract-signature-dialog", () => ({
   SendContractSignatureDialog: () => null,
 }));
+vi.mock("@/components/crm/pedido-contrato-dialog", () => ({
+  PedidoContratoAvanco: ({ open }: { open: boolean }) => (open ? <div>pedido do contrato aberto</div> : null),
+}));
 vi.mock("@/components/crm/client-onboarding-submit-dialog", () => ({
   ClientOnboardingSubmitDialog: ({ open }: { open: boolean }) => (open ? <div>modal do cadastro do cliente</div> : null),
 }));
@@ -146,8 +149,22 @@ const semCampos = {
   transitionBlocker: null,
 };
 
-test("Proposta Enviada: o botão pergunta pelo aceite e, sem campos, não mostra Recomeçar", async () => {
-  fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify(semCampos), { status: 200 }));
+test("Proposta Enviada (modo por arquivo): Avançar abre o pedido do contrato, sem o modal de etapa", async () => {
+  fetchMock.mockImplementationOnce(async () =>
+    new Response(
+      JSON.stringify({
+        ok: true,
+        needsModal: false,
+        transitionBlocker: {
+          code: "use_dedicated_action",
+          message: "Preencha o pedido do contrato.",
+          actionHref: "/crm/leads/lead-1?pedido=1",
+          actionKind: "open_contract_request",
+        },
+      }),
+      { status: 200 },
+    ),
+  );
   const user = userEvent.setup();
   render(
     <LeadDetailStageAdvance
@@ -159,10 +176,11 @@ test("Proposta Enviada: o botão pergunta pelo aceite e, sem campos, não mostra
       linkContrato={null}
     />,
   );
-  await user.click(screen.getByRole("button", { name: "Cliente aceitou a proposta" }));
+  await user.click(screen.getByRole("button", { name: "Avançar para Elaboração do Contrato" }));
 
-  expect(await screen.findByText("Todos os requisitos estão atendidos. Confirme para avançar.")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Recomeçar" })).not.toBeInTheDocument();
+  expect(await screen.findByText("pedido do contrato aberto")).toBeInTheDocument();
+  expect(screen.queryByText("Existe uma pendência")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Confirmar etapa" })).not.toBeInTheDocument();
 });
 
 test("depois de confirmar, o modal diz que está atualizando e fecha quando a etapa nova chega", async () => {
@@ -179,15 +197,15 @@ test("depois de confirmar, o modal diz que está atualizando e fecha quando a et
     linkProposta: null,
     linkContrato: null,
   } as const;
-  const { rerender } = render(<LeadDetailStageAdvance {...props} currentStage="proposta_enviada" />);
-  await user.click(screen.getByRole("button", { name: "Cliente aceitou a proposta" }));
+  const { rerender } = render(<LeadDetailStageAdvance {...props} currentStage="confeccao_proposta" />);
+  await user.click(screen.getByRole("button", { name: "Avançar para Proposta Enviada" }));
   await user.click(await screen.findByRole("button", { name: "Confirmar etapa" }));
 
-  expect(await screen.findByText("Etapa alterada para Elaboração do Contrato")).toBeInTheDocument();
+  expect(await screen.findByText("Etapa alterada para Proposta Enviada")).toBeInTheDocument();
   expect(screen.getByText("Atualizando a ficha…")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Confirmar etapa" })).not.toBeInTheDocument();
 
-  rerender(<LeadDetailStageAdvance {...props} currentStage="confeccao_contrato" />);
+  rerender(<LeadDetailStageAdvance {...props} currentStage="proposta_enviada" />);
   await waitFor(() => expect(screen.queryByText("Atualizando a ficha…")).not.toBeInTheDocument());
 });
 

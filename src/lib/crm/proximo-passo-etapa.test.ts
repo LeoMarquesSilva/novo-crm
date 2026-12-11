@@ -29,7 +29,8 @@ describe("próximo passo da etapa", () => {
     const passo = proximoPassoDaEtapa({ ...base, etapa: "proposta_enviada" });
     expect(passo).toMatchObject({ tom: "espera", titulo: "Aguardando a resposta do cliente" });
     expect(passo?.texto).toContain("A proposta foi enviada há 3 dias.");
-    expect(passo?.texto).toContain("Cliente aceitou a proposta");
+    expect(passo?.texto).toContain("Avançar para Elaboração do Contrato");
+    expect(passo?.texto).toContain("pedido do contrato");
     expect(proximoPassoDaEtapa({ ...base, etapa: "proposta_enviada", tempoNaEtapa: "—" })?.texto).not.toContain("há");
     expect(proximoPassoDaEtapa({ ...base, etapa: "proposta_enviada", tempoNaEtapa: "< 1 min" })?.texto).toContain(
       "A proposta acabou de ser enviada.",

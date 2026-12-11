@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   canAccessContractCapability,
@@ -282,6 +282,25 @@ describe("evaluateLeadAction", () => {
     it("etapas de venda: admin e comercial pelo caminho manual", () => {
       expect(crmAccessPolicy.canPerformLeadAction(actor("comercial"), advance("reuniao", "confeccao_proposta"))).toBe(true);
       expect(crmAccessPolicy.canPerformLeadAction(actor("financeiro"), advance("reuniao", "confeccao_proposta"))).toBe(false);
+    });
+
+    it("proposta enviada → elaboração do contrato: no modo por arquivo, só pelo pedido do contrato", () => {
+      vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", "");
+      const manual = crmAccessPolicy.evaluateLeadAction(actor("comercial"), advance("proposta_enviada", "confeccao_contrato"));
+      expect(manual).toMatchObject({ allowed: false, code: "use_dedicated_action", actionKind: "open_contract_request" });
+      expect(
+        crmAccessPolicy.canPerformLeadAction(
+          actor("comercial"),
+          advance("proposta_enviada", "confeccao_contrato", "contract_request"),
+        ),
+      ).toBe(true);
+      expect(
+        crmAccessPolicy.canPerformLeadAction(actor("financeiro"), advance("proposta_enviada", "confeccao_contrato", "contract_request")),
+      ).toBe(false);
+      // Com os montadores ligados, volta o caminho manual de sempre.
+      vi.stubEnv("NEXT_PUBLIC_CRM_MONTADORES_DOCUMENTOS", "1");
+      expect(crmAccessPolicy.canPerformLeadAction(actor("comercial"), advance("proposta_enviada", "confeccao_contrato"))).toBe(true);
+      vi.unstubAllEnvs();
     });
 
     it("contrato elaborado → enviado só pelo diálogo de envio", () => {

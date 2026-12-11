@@ -16,7 +16,7 @@ export const RD_MIGRATION_STAGES: readonly OpportunityStage[] = [
   "levantamento_dados",
   "compilacao",
   "revisao",
-  "due_diligence_finalizada",
+  // "Due Diligence Finalizada" saiu do funil (09/12/2026): no RD ela vira Reunião.
   "reuniao",
   "confeccao_proposta",
   "proposta_enviada",

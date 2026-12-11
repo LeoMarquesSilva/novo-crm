@@ -228,7 +228,7 @@ function cadastroItems(stage: OpportunityStage, values: RdMigrationValues): RdMi
   add("dueDiligence", "Haverá due diligence?", c.dueDiligence !== "Sim" && c.dueDiligence !== "Nao");
   add("localReuniao", "Local da reunião", !c.localReuniao.trim());
 
-  const dueStage = stageBetween(stage, "levantamento_dados", "due_diligence_finalizada");
+  const dueStage = stageBetween(stage, "levantamento_dados", "revisao");
   if (c.dueDiligence === "Sim" && dueStage) {
     add("dataEntregaDue", "Prazo de entrega da DUE", !isValidIsoDateString(c.dataEntregaDue));
     add("horarioEntregaDue", "Horário de entrega da DUE", !/^\d{2}:\d{2}$/.test(c.horarioEntregaDue));

@@ -137,7 +137,8 @@ export async function GET(request: NextRequest) {
     const supabase = createSupabaseAdminClient();
     const loadMeetingDefs = pipeline === "vendas" && nextStage === "reuniao";
     const loadIntake = pipeline === "vendas";
-    const loadReviewTasks = pipeline === "vendas" && nextStage === "due_diligence_finalizada";
+    // Revisão → Reunião encerra a due: precisa das tarefas de revisão para a trava das aprovações.
+    const loadReviewTasks = pipeline === "vendas" && nextStage === "reuniao";
 
     const [
       { data: row, error: fetchError },
@@ -326,21 +327,17 @@ export async function GET(request: NextRequest) {
       leadIntake = li.snapshot;
       leadIntakeBlockingReason = li.blockingReason;
 
-      if (
-        nextStage === "due_diligence_finalizada" &&
-        row.havera_due_diligence &&
-        leadIntakeBlockingReason == null
-      ) {
+      // Revisão → Reunião encerra a due ("Due Diligence Finalizada" saiu do funil em 09/12/2026): a
+      // trava das aprovações vem antes do que falta da reunião.
+      if (nextStage === "reuniao" && row.etapa === "revisao" && row.havera_due_diligence) {
         const cycle = Number(row.due_revision_cycle) || 0;
         if (cycle < 1) {
-          leadIntakeBlockingReason =
-            "A negociação precisa ter passado por Revisão antes de finalizar a DUE.";
+          leadIntakeBlockingReason = "A negociação precisa ter passado por Revisão antes de ir para Reunião.";
         } else if (
           !isDueReviewApprovedForCycle(reviewTasksResult.data ?? [], cycle) &&
           !(await semRevisaoPorFaltaDeProcessos(supabase, opportunityId, reviewTasksResult.data ?? []))
         ) {
-          leadIntakeBlockingReason =
-            "Todas as áreas devem aprovar a revisão da DUE antes de mover para Due Diligence Finalizada.";
+          leadIntakeBlockingReason = "Todas as áreas devem aprovar a revisão da DUE antes de ir para Reunião.";
         }
       }
 
@@ -404,14 +401,8 @@ export async function GET(request: NextRequest) {
     }
 
     let fieldValues = mergeFieldValuesFromDb(defs, valueRows ?? []);
-    // A reunião já informada no cadastro do lead preenche os campos da etapa (Reunião e, com DUE,
-    // Due Diligence Finalizada, que pedia de novo data, horário e local).
-    const meetingSource =
-      nextStage === "reuniao"
-        ? leadIntake
-        : nextStage === "due_diligence_finalizada"
-          ? (intakeRow as { local_reuniao?: unknown; data_reuniao?: unknown; horario_reuniao?: unknown } | null)
-          : null;
+    // A reunião já informada no cadastro do lead preenche os campos da etapa Reunião.
+    const meetingSource = nextStage === "reuniao" ? leadIntake : null;
     if (pipeline === "vendas" && meetingSource) {
       const localFromLeadIntake = String(meetingSource.local_reuniao ?? "").trim();
       const dataFromLeadIntake = String(meetingSource.data_reuniao ?? "").trim();
@@ -477,16 +468,13 @@ export async function GET(request: NextRequest) {
       fieldValues,
     });
 
-    // Due Diligence Finalizada confirma data, horário e local da reunião mesmo quando o cadastro já os
-    // preencheu (09/11/2026): pelo kanban o lead passava direto, sem o modal que a ficha mostra.
-    const confirmaReuniao =
-      pipeline === "vendas" && nextStage === "due_diligence_finalizada" && defs.length > 0 && leadIntakeBlockingReason === null;
+    // A confirmação da reunião em "Due Diligence Finalizada" saiu com a etapa (09/12/2026): a Reunião
+    // só pede data, horário e local quando ainda faltam.
     const needsModal =
       links.linkProposta ||
       links.linkContrato ||
       (leadIntake?.needed === true && leadIntakeBlockingReason === null) ||
-      blockingCustom.length > 0 ||
-      confirmaReuniao;
+      blockingCustom.length > 0;
 
     // Reunião → Elaboração da Proposta: quem recebe o aviso de escopo em cada área (foto na janela).
     const gestoresPorArea =

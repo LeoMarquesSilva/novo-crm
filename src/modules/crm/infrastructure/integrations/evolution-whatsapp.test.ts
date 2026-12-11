@@ -34,6 +34,28 @@ describe("EvolutionWhatsappConnector", () => {
     expect(body.text).toBe("[TESTE · destino original: 120363000000000000@g.us]\nNova DUE");
   });
 
+  it("manda os marcados no campo mentioned; sem marcados, o corpo não muda", async () => {
+    vi.stubEnv("WHATSAPP_REDIRECT_TO", "");
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const connector = new EvolutionWhatsappConnector("https://evo.example", "key", "BP");
+    await connector.sendText({ destination: "grupo@g.us", text: "@5519999990001", mentioned: ["5519999990001", "5519999990001"] });
+    await connector.sendText({ destination: "grupo@g.us", text: "oi" });
+    const corpo = (i: number) => JSON.parse(String((fetchMock.mock.calls[i] as unknown as [string, RequestInit])[1].body));
+    expect(corpo(0).mentioned).toEqual(["5519999990001"]);
+    expect(corpo(1)).toEqual({ number: "grupo@g.us", text: "oi" });
+  });
+
+  it("no teste com WHATSAPP_REDIRECT_TO ninguém é marcado", async () => {
+    vi.stubEnv("WHATSAPP_REDIRECT_TO", "5535988754584");
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const connector = new EvolutionWhatsappConnector("https://evo.example", "key", "BP");
+    await connector.sendText({ destination: "grupo@g.us", text: "@5519999990001", mentioned: ["5519999990001"] });
+    const body = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(body.mentioned).toBeUndefined();
+  });
+
   it("sem configuração: mensagem pública não cita variável de ambiente", async () => {
     const connector = new EvolutionWhatsappConnector("", "", "");
     const error = await connector.sendText({ destination: "x", text: "oi" }).catch((e) => e);

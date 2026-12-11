@@ -121,3 +121,56 @@ describe("POST /api/crm/leads/transition — leads do RD na virada", () => {
     expect(json.transitionBlocker).toMatchObject({ code: "use_dedicated_action", actionKind: "open_send_dialog" });
   });
 });
+
+describe("POST /api/crm/leads/transition — Revisão → Reunião encerra a due (09/12/2026)", () => {
+  function setupDueEmRevisao(reviewTasks: Array<{ area_key: string; status: string; revision_cycle: number }>) {
+    const fake = createSupabaseFake({
+      tables: {
+        oportunidades: {
+          maybeSingle: {
+            data: {
+              id: leadId,
+              etapa: "revisao",
+              havera_due_diligence: true,
+              due_revision_cycle: 1,
+              criado_por: "outro",
+              solicitante_email: "x@bp.com.br",
+            },
+            error: null,
+          },
+        },
+        rd_deal_reconciliacao: { maybeSingle: { data: null, error: null } },
+        lead_intakes: {
+          maybeSingle: {
+            data: { local_reuniao: "Escritório", data_reuniao: "2026-12-20", horario_reuniao: "10:00:00" },
+            error: null,
+          },
+        },
+        due_area_review_tasks: { awaited: { data: reviewTasks, error: null } },
+        due_area_tasks: { awaited: { data: [], error: null } },
+      },
+    });
+    vi.mocked(createSupabaseAdminClient).mockReturnValue(fake.client as never);
+    return fake;
+  }
+
+  it("sem todas as áreas aprovadas, não vai para Reunião", async () => {
+    mockCrmSession({ role: "admin" });
+    const fake = setupDueEmRevisao([
+      { area_key: "Cível", status: "aprovado", revision_cycle: 1 },
+      { area_key: "Trabalhista", status: "pendente", revision_cycle: 1 },
+    ]);
+    const res = await move("reuniao");
+    expect(res.status).toBe(422);
+    expect((await res.json()).errors).toEqual(["Todas as áreas devem aprovar a revisão da DUE antes de ir para Reunião."]);
+    expect(fake.rpc).not.toHaveBeenCalled();
+  });
+
+  it("a etapa Due Diligence Finalizada não existe mais no funil", async () => {
+    mockCrmSession({ role: "admin" });
+    const fake = setupDueEmRevisao([{ area_key: "Cível", status: "aprovado", revision_cycle: 1 }]);
+    const res = await move("due_diligence_finalizada");
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(fake.rpc).not.toHaveBeenCalled();
+  });
+});

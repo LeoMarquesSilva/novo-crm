@@ -1,4 +1,5 @@
 import type { OpportunityStage } from "./entities";
+import { isDocumentUploadMode } from "@/lib/crm/documentos-por-arquivo";
 
 /**
  * Quem move o lead entre duas etapas, e por qual caminho.
@@ -10,6 +11,7 @@ import type { OpportunityStage } from "./entities";
  * - `onboarding_billing`: dados do faturamento enviados pelo responsável (cadastro já concluído).
  * - `contract_activation`: ativação do contrato no gerenciamento de contratos.
  * - `contract_review`: conclusão da revisão do contrato.
+ * - `contract_request`: pedido do contrato à equipe de contratos (proposta aceita, modo por arquivo).
  */
 export type StageTransitionChannel =
   | "manual"
@@ -20,7 +22,8 @@ export type StageTransitionChannel =
   | "onboarding_conclude"
   | "onboarding_billing"
   | "contract_activation"
-  | "contract_review";
+  | "contract_review"
+  | "contract_request";
 
 /** Ação da tela que substitui o arrasto quando a etapa tem caminho próprio. */
 export type StageActionKind =
@@ -28,7 +31,8 @@ export type StageActionKind =
   | "open_onboarding"
   | "open_ops_panel"
   | "open_billing"
-  | "open_contract_setup";
+  | "open_contract_setup"
+  | "open_contract_request";
 
 export type StageTransitionRole = "admin" | "comercial" | "controladoria" | "financeiro";
 
@@ -145,10 +149,26 @@ const DEFAULT_POST_SALE_RULE = {
   allow: ["admin"],
 } as const satisfies Pick<StageTransitionRule, "channels" | "allow">;
 
+/**
+ * Proposta e contrato por arquivo (09/12/2026, pedido do usuário): o lead fica em Proposta Enviada até
+ * o pedido do contrato ser preenchido. Avançar para Elaboração do Contrato abre o pedido (já
+ * preenchido pelo que a IA leu da proposta) e a etapa muda ao enviá-lo à equipe de contratos.
+ */
+const PEDIDO_DO_CONTRATO_RULE: StageTransitionRule = {
+  from: "proposta_enviada",
+  to: "confeccao_contrato",
+  channels: ["contract_request"],
+  allow: ["admin", "comercial"],
+  actionKind: "open_contract_request",
+};
+
 export function resolveStageTransitionRule(
   from: OpportunityStage,
   to: OpportunityStage,
 ): StageTransitionRule {
+  if (from === "proposta_enviada" && to === "confeccao_contrato" && isDocumentUploadMode()) {
+    return PEDIDO_DO_CONTRATO_RULE;
+  }
   const rule = STAGE_TRANSITION_RULES.find((r) => r.from === from && r.to === to);
   if (rule) return rule;
   const base =
@@ -224,6 +244,8 @@ function dedicatedActionReason(rule: StageTransitionRule): string {
       return "Preencha os dados do faturamento: o lead vai para Inclusão no Faturamento ao enviar.";
     case "open_contract_setup":
       return "Ative o contrato no gerenciamento de contratos: o lead vai para Boas-vindas ao ativar.";
+    case "open_contract_request":
+      return "Preencha o pedido do contrato (a IA já trouxe o que leu da proposta): o lead vai para Elaboração do Contrato ao enviar.";
     default:
       return rule.channels.includes("system")
         ? "Essa etapa muda sozinha quando todos assinam na D4Sign."

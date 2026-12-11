@@ -77,9 +77,30 @@ describe("buildDueWhatsappMessage", () => {
     );
     expect(message).toContain("- *Tipo:* Indicação");
     expect(message).not.toContain("Indicacao");
-    expect(message).toContain("- *Áreas de análise:* Cível, Tributário");
+    expect(message).toContain("*Levantamento por área*\n- *Cível*\n- *Tributário*");
     expect(message).toContain("20/05/2026");
     expect(message).toContain("22/05/2026");
+  });
+
+  it("lead com DUE: lista quem faz o levantamento de cada área, com a pessoa marcada", () => {
+    const message = buildDueWhatsappMessage(
+      {
+        tipo_de_lead: "Lead Ativa",
+        solicitante: "Ana",
+        email: "ana@x.com",
+        cadastrado_por: "ana@x.com",
+        empresas: [{ tipo_documento: "CNPJ", razao_social: "ACME", documento: "00.000.000/0001-00" }],
+        due_diligence: "Sim",
+        areas_analise: ["Cível", "Trabalhista"],
+        data_entrega_due: "2026-10-26",
+        horario_entrega_due: "18:00",
+        local_reuniao: "",
+        data_reuniao: "",
+        horario_reuniao: "",
+      } as Parameters<typeof buildDueWhatsappMessage>[0],
+      { responsaveis: "- *Cível:* @5519999990001\n- *Trabalhista:* Daniel" },
+    );
+    expect(message).toContain("*Levantamento por área*\n- *Cível:* @5519999990001\n- *Trabalhista:* Daniel");
   });
 
   it("omits indication fields when the lead is not an indication", () => {
@@ -241,7 +262,9 @@ describe("aviso de lead novo no grupo da DUE", () => {
         "",
         "*Due diligence*",
         "- *Prazo de entrega:* 26/10/2026 às 18:00",
-        "- *Áreas de análise:* Cível",
+        "",
+        "*Levantamento por área*",
+        "- *Cível*",
         "",
         "*Origem do lead*",
         "- *Tipo:* Lead Ativa",

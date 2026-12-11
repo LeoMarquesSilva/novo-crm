@@ -1,5 +1,6 @@
 import { getD4SignQuotaStatus, logD4SignApiCall } from "@/lib/d4sign/api-usage";
 import { downloadD4SignDocumentPdf } from "@/lib/d4sign/download-document";
+import { recentD4SignDownloadFailures, recordD4SignDownloadFailure } from "@/lib/d4sign/download-failures";
 import { getD4SignEnv } from "@/lib/d4sign/env";
 import { isPdfBytes, readCachedPdf } from "@/lib/d4sign/pdf-bytes";
 import { recordD4SignPdfLog } from "@/lib/d4sign/pdf-log-sync";
@@ -117,6 +118,9 @@ export async function cacheSignedOpportunityPdfs(options: {
     .limit(20);
   if (error || !rows) return result;
 
+  const failures = await recentD4SignDownloadFailures();
+  if (failures.pause) return result;
+
   const bucket = supabase.storage.from(D4SIGN_CONTRACTS_BUCKET);
   for (const row of rows as { uuid_doc: string }[]) {
     if (result.downloaded >= options.maxDownloads) break;
@@ -124,12 +128,18 @@ export async function cacheSignedOpportunityPdfs(options: {
     result.checked += 1;
     const { data: found } = await bucket.list("", { search: `${row.uuid_doc}.pdf`, limit: 1 });
     if (found && found.length > 0) continue;
+    if (failures.uuids.has(row.uuid_doc)) continue;
     const loaded = await loadSignedContractPdf(row.uuid_doc, {
       allowDownload: true,
       source: "cron-signed-pdf",
       respectHumanReserve: true,
     });
     if (loaded.ok && !loaded.cached) result.downloaded += 1;
+    if (!loaded.ok && loaded.reason === "download_failed") {
+      // Uma falha por rodada: seguir para o próximo gastaria outra chamada.
+      await recordD4SignDownloadFailure(row.uuid_doc);
+      break;
+    }
     if (!loaded.ok && loaded.reason === "quota_exhausted") break;
   }
   return result;

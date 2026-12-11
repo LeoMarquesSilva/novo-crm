@@ -18,6 +18,7 @@
  */
 import { fetchWithTimeout } from "@/lib/http/fetch-with-timeout";
 
+import { fetchComChavesD4Sign } from "./chaves";
 import { isPdfBytes } from "./pdf-bytes";
 
 const PDF_DOWNLOAD_BODY = { type: "pdf", language: "pt" } as const;
@@ -165,7 +166,7 @@ export async function downloadD4SignDocumentPdf(input: {
 
   let apiResponse: Response;
   try {
-    apiResponse = await fetchWithTimeout(
+    apiResponse = await fetchComChavesD4Sign(
       endpoint,
       {
         method: "POST",
@@ -176,7 +177,7 @@ export async function downloadD4SignDocumentPdf(input: {
         body: JSON.stringify(PDF_DOWNLOAD_BODY),
         cache: "no-store",
       },
-      timeoutMs,
+      (alvo, opcoes) => fetchWithTimeout(alvo, opcoes, timeoutMs),
     );
   } catch {
     return failure("api", 502, "Falha ao conectar com a D4Sign.", null);

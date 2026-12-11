@@ -13,6 +13,9 @@ export function stageActionHref(kind: StageActionKind, opportunityId: string): s
     case "open_contract_setup":
       // Sem aba Faturamento (03/11/2026): o quadro do contrato no gerenciamento fica na Visão geral.
       return `${base}?tab=overview`;
+    case "open_contract_request":
+      // O pedido abre pelo botão do topo da ficha ("Avançar para Elaboração do Contrato").
+      return `${base}?pedido=1`;
   }
 }
 
@@ -22,4 +25,5 @@ export const STAGE_ACTION_LABELS: Record<StageActionKind, string> = {
   open_ops_panel: "Abrir painel de Operações Legais",
   open_billing: "Abrir dados do faturamento",
   open_contract_setup: "Ver contrato no faturamento",
+  open_contract_request: "Preencher o pedido do contrato",
 };

@@ -240,7 +240,7 @@ export function planRdMigration(input: {
     d4signDocumentUuid: nullIfEmpty(ev.d4signDocumentUuid),
     migrationStatus: input.requirements.complete ? "concluida" : "convertida",
     syncDueTasks:
-      input.mode === "convert" && due && stageBetween(targetStage, "levantamento_dados", "due_diligence_finalizada"),
+      input.mode === "convert" && due && stageBetween(targetStage, "levantamento_dados", "revisao"),
     enteredInclusaoFaturamento: input.mode === "convert" && targetStage === "inclusao_faturamento",
   };
 }

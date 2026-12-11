@@ -12,6 +12,7 @@ import {
   describeWhatsappError,
 } from "@/modules/crm/infrastructure/integrations/evolution-whatsapp";
 import { prazoBrasiliaIso } from "@/lib/crm/due-diligence-deadline";
+import { buildDueCompilacaoEmail, buildDueRevisaoEmail, prazoDaDueTexto } from "@/lib/crm/due-task-email";
 import { notifyAudience } from "@/lib/crm/notifications/crm-notify";
 import { sendCrmNotificationEmail } from "@/modules/crm/application/services/send-lead-notification-email";
 import {
@@ -21,6 +22,8 @@ import {
   buildRevisaoResultadoValues,
   decideAjusteAdicional,
   decideReviewCycleResult,
+  describeLevantamentoEntrega,
+  formatPrazoWhatsapp,
   type RevisorDaArea,
 } from "@/lib/crm/whatsapp/due-messages";
 import {
@@ -30,6 +33,8 @@ import {
   withOneWhatsappRetry,
 } from "@/lib/crm/whatsapp/send-log";
 import { buildWhatsappMessage } from "@/lib/crm/whatsapp/template-store";
+import { mencionadosNoTexto } from "@/lib/crm/whatsapp/mencoes";
+import { celularesDosUsuarios } from "@/lib/orqestrai/celulares";
 import { dueAreaFromCrmKey } from "@/lib/due-ppt/areas";
 import { selectInChunks } from "@/lib/supabase/select-in-chunks";
 export { getDueAreaTaskStatus, type DueAreaTaskStatus } from "@/lib/crm/due-area-task-status";
@@ -263,13 +268,14 @@ export async function findActiveDueWhatsappDestination(
 async function sendDueWhatsappText(
   supabase: SupabaseClient,
   text: string,
+  mentioned: string[] = [],
 ): Promise<{ ok: boolean; erro: string | null }> {
   const { destination, erro } = await findActiveDueWhatsappDestination(supabase);
   if (!destination) return { ok: false, erro };
 
   try {
     const connector = createEvolutionConnectorFromEnv();
-    await withOneWhatsappRetry(() => connector.sendText({ destination, text }));
+    await withOneWhatsappRetry(() => connector.sendText({ destination, text, mentioned }));
     return { ok: true, erro: null };
   } catch (error) {
     const motivo = describeWhatsappError(error);
@@ -284,10 +290,10 @@ async function sendDueWhatsappText(
  */
 async function sendDueWhatsappOnce(
   supabase: SupabaseClient,
-  input: { oportunidadeId: string; sourceId: string; title: string; text: string },
+  input: { oportunidadeId: string; sourceId: string; title: string; text: string; mentioned?: string[] },
 ): Promise<boolean> {
   if (!(await claimWhatsappSend(supabase, input))) return false;
-  const sent = await sendDueWhatsappText(supabase, input.text);
+  const sent = await sendDueWhatsappText(supabase, input.text, input.mentioned);
   if (!sent.ok) await markWhatsappSendFailed(supabase, { ...input, erro: sent.erro });
   return sent.ok;
 }
@@ -693,12 +699,51 @@ export async function notifyDueCompilationOwner(
   const { data: authData } = await supabase.auth.admin.getUserById(authId);
   const email = authData.user?.email ?? null;
   if (email) {
-    const sent = await sendTaskEmail(
-      supabase,
-      email,
-      title,
-      `<p>Todas as áreas concluíram o levantamento. Compilação disponível para ${preview}.</p><p><a href="${link}">Abrir no CRM</a></p>`,
-    );
+    // E-mail com a identidade do escritório (09/12/2026): cliente, prazo da due e o que cada área entregou.
+    const [{ data: intake }, { data: tasks }, { data: docs }] = await Promise.all([
+      supabase
+        .from("lead_intakes")
+        .select("data_entrega_due, horario_entrega_due")
+        .eq("oportunidade_id", oportunidadeId)
+        .maybeSingle(),
+      supabase
+        .from("due_area_tasks")
+        .select("area_key, status, pasta_due_confirmada, sem_processos_ativos")
+        .eq("oportunidade_id", oportunidadeId)
+        .order("area_key", { ascending: true }),
+      supabase
+        .from("due_documents")
+        .select("area_key, original_filename")
+        .eq("oportunidade_id", oportunidadeId)
+        .eq("document_kind", "planilha_area"),
+    ]);
+    const { subject, html } = buildDueCompilacaoEmail({
+      cliente: preview,
+      prazo: prazoDaDueTexto(
+        intake?.data_entrega_due as string | null | undefined,
+        intake?.horario_entrega_due as string | null | undefined,
+      ),
+      areas: (tasks ?? []).map((task) => {
+        const dueArea = dueAreaFromCrmKey(String(task.area_key));
+        return {
+          area: String(task.area_key),
+          entregue: isDueAreaTaskDelivered({
+            status: task.status,
+            pasta_due_confirmada: task.pasta_due_confirmada,
+            sem_processos_ativos: task.sem_processos_ativos,
+          }),
+          detalhe: describeLevantamentoEntrega({
+            area: String(task.area_key),
+            semProcessosAtivos: Boolean(task.sem_processos_ativos),
+            planilhas: (docs ?? [])
+              .filter((doc) => dueArea && doc.area_key === dueArea)
+              .map((doc) => String(doc.original_filename)),
+          }),
+        };
+      }),
+      link,
+    });
+    const sent = await sendTaskEmail(supabase, email, subject, html);
     if (sent.erro) console.warn("[due] aviso de compilação:", sent.erro);
   }
 }
@@ -836,6 +881,7 @@ export async function notifyDueReviewAreas(
   const link = appUrl ? `${appUrl}${leadPath}` : leadPath;
   // WhatsApp: uma mensagem do ciclo com todas as áreas, montada depois do laço (sino e e-mail seguem por pessoa).
   const revisores: RevisorDaArea[] = [];
+  const revisorDoUsuario: Array<[RevisorDaArea, string]> = [];
 
   for (const row of pending) {
     const now = new Date().toISOString();
@@ -864,11 +910,12 @@ export async function notifyDueReviewAreas(
 
     let emailOk = false;
     let errMsg: string | null = null;
-    revisores.push({ area: String(row.area_key), responsavel: user?.full_name?.trim() || null });
+    const revisor: RevisorDaArea = { area: String(row.area_key), responsavel: user?.full_name?.trim() || null };
+    revisores.push(revisor);
+    revisorDoUsuario.push([revisor, String(row.responsavel_app_user_id)]);
 
     if (user?.auth_user_id) {
       const title = `Revisar DUE - ${row.area_key}`;
-      const bodyText = `A DUE de ${String(op.solicitante_nome ?? "-")} entrou em Revisão (ciclo ${revisionCycle}). Confira identificação do cliente, CNPJs, bases, valores, ações e fase processual.`;
 
       const { error: nInsErr } = await supabase.from("crm_in_app_notifications").insert({
         user_id: user.auth_user_id,
@@ -888,12 +935,15 @@ export async function notifyDueReviewAreas(
       const { data: authData } = await supabase.auth.admin.getUserById(user.auth_user_id);
       const email = authData.user?.email ?? null;
       if (email) {
-        const sent = await sendTaskEmail(
-          supabase,
-          email,
-          title,
-          `<p>${bodyText}</p><p><a href="${link}">Abrir oportunidade no CRM</a></p>`,
-        );
+        // Mesmo visual do e-mail de compilação (09/12/2026); no ciclo 2 em diante, "DUE de volta para revisão".
+        const { subject, html } = buildDueRevisaoEmail({
+          cliente: String(op.solicitante_nome ?? ""),
+          area: String(row.area_key),
+          ciclo: revisionCycle,
+          prazo: formatPrazoWhatsapp(row.prazo_ate as string | null | undefined),
+          link,
+        });
+        const sent = await sendTaskEmail(supabase, email, subject, html);
         emailOk = sent.ok;
         if (sent.erro) errMsg = [errMsg, sent.erro].filter(Boolean).join("; ");
       }
@@ -911,6 +961,13 @@ export async function notifyDueReviewAreas(
       })
       .eq("id", row.id);
   }
+
+  // Marca cada revisor no grupo (celular da ficha cadastral do ORQESTRAI); sem celular, vai o nome.
+  const celulares = await celularesDosUsuarios(
+    supabase,
+    revisorDoUsuario.map(([, appUserId]) => appUserId),
+  );
+  for (const [revisor, appUserId] of revisorDoUsuario) revisor.celular = celulares.get(appUserId) ?? null;
 
   const text = await buildWhatsappMessage(
     supabase,
@@ -930,6 +987,10 @@ export async function notifyDueReviewAreas(
     sourceId: `due-revisao-inicio:${revisionCycle}:${areasDoEnvio.join("|")}`,
     title: `WhatsApp: DUE em revisão (ciclo ${revisionCycle})`,
     text,
+    mentioned: mencionadosNoTexto(
+      text,
+      revisores.map((r) => r.celular),
+    ),
   });
   if (sent) {
     await supabase

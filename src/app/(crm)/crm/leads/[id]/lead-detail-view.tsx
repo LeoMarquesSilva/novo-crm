@@ -1419,7 +1419,7 @@ function DueRevisaoSection({
           {tasks.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {areasSemRevisao.length && areasSemRevisao.length === lead.dueAreaTasks.length
-                ? "Todas as áreas declararam que não têm processos ativos: não há revisão. Pode avançar para Due Diligence Finalizada."
+                ? "Todas as áreas declararam que não têm processos ativos: não há revisão. Pode avançar para Reunião."
                 : "Nenhuma tarefa de revisão encontrada para este ciclo."}
             </p>
           ) : (

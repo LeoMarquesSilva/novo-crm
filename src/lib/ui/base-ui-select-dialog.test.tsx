@@ -2,7 +2,7 @@
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import {
   Dialog,
@@ -18,6 +18,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { dialogSelectOutsideHandlers } from "@/lib/ui/base-ui-select-dialog";
+
+// Dialog + Select com cliques: na bateria completa, com a máquina carregada, passava de 5 s.
+vi.setConfig({ testTimeout: 20_000 });
 
 /**
  * Contrato funcional obrigatório (DESIGN_SYSTEM_V2_CRM_BP.md §18.3): selecionar um item

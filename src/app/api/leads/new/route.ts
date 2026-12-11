@@ -9,6 +9,8 @@ import {
   type BuildDueWhatsappMessageInput,
 } from "@/modules/crm/application/services/build-due-whatsapp-message";
 import { buildWhatsappMessage } from "@/lib/crm/whatsapp/template-store";
+import { mencionadosNoTexto, pessoaNoWhatsapp } from "@/lib/crm/whatsapp/mencoes";
+import { celularesDosUsuarios } from "@/lib/orqestrai/celulares";
 import {
   crossSellingAreas,
   invalidCompanyDocumentMessage,
@@ -43,6 +45,45 @@ function safeWarning(scope: string, error: unknown, fallback: string): string {
  * esta mensagem. Falha não derruba o cadastro; volta como aviso para a tela (ou `null` quando saiu,
  * quando o admin desligou o modelo, ou lead sem DUE sem destino ativo).
  */
+/**
+ * Quem faz o levantamento de cada área (tarefas da DUE recém-criadas), na ordem das áreas do cadastro:
+ * uma linha por área, com a pessoa marcada no grupo quando o CRM acha o celular (teste com a equipe,
+ * 09/12/2026). Sem tarefas, `linhas` fica `null` e a mensagem lista só as áreas.
+ */
+async function responsaveisDoLevantamento(
+  supabase: SupabaseAdminClient,
+  oportunidadeId: string,
+  areasDoCadastro: readonly string[],
+): Promise<{ linhas: string | null; celulares: string[]; areasSemResponsavel: string[] }> {
+  const { data: tarefas } = await supabase
+    .from("due_area_tasks")
+    .select("area_key, responsavel_app_user_id")
+    .eq("oportunidade_id", oportunidadeId);
+  const lista = (tarefas ?? []).filter((t) => String(t.area_key ?? "").trim());
+  const areasSemResponsavel = lista.filter((t) => !t.responsavel_app_user_id).map((t) => String(t.area_key));
+  if (!lista.length) return { linhas: null, celulares: [], areasSemResponsavel };
+
+  const ids = [...new Set(lista.map((t) => t.responsavel_app_user_id).filter((id): id is string => Boolean(id)))];
+  const [{ data: users }, celularPorUsuario] = await Promise.all([
+    ids.length ? supabase.from("app_users").select("id, full_name").in("id", ids) : Promise.resolve({ data: [] }),
+    celularesDosUsuarios(supabase, ids),
+  ]);
+  const nomePorUsuario = new Map((users ?? []).map((u) => [String(u.id), String(u.full_name ?? "")]));
+  const ordem = (area: string) => {
+    const i = areasDoCadastro.indexOf(area);
+    return i === -1 ? areasDoCadastro.length : i;
+  };
+  const ordenadas = [...lista].sort((a, b) => ordem(String(a.area_key)) - ordem(String(b.area_key)));
+  const linhas = ordenadas
+    .map((t) => {
+      const id = t.responsavel_app_user_id ? String(t.responsavel_app_user_id) : null;
+      const pessoa = id ? pessoaNoWhatsapp(nomePorUsuario.get(id), celularPorUsuario.get(id)) : "sem responsável";
+      return `- *${String(t.area_key)}:* ${pessoa}`;
+    })
+    .join("\n");
+  return { linhas, celulares: [...celularPorUsuario.values()], areasSemResponsavel };
+}
+
 async function notifyNewLeadWhatsapp(
   supabase: SupabaseAdminClient,
   oportunidadeId: string,
@@ -75,28 +116,28 @@ async function notifyNewLeadWhatsapp(
     // Área do lead sem ninguém no cadastro de usuários: o alerta vai nesta mensagem (não numa à parte).
     // Só existe com due diligence (as tarefas por área são da DUE).
     let avisos = "";
+    let responsaveis: string | null = null;
+    let celulares: string[] = [];
     if (hasDue) {
-      const { data: semResponsavel } = await supabase
-        .from("due_area_tasks")
-        .select("area_key")
-        .eq("oportunidade_id", oportunidadeId)
-        .is("responsavel_app_user_id", null);
-      const areasSemResponsavel = (semResponsavel ?? []).map((row) => String(row.area_key)).filter(Boolean);
-      avisos = areasSemResponsavel.length
-        ? `*Atenção:* nenhum usuário cadastrado na área ${areasSemResponsavel.join(", ")}. Defina no cadastro de usuários quem faz o levantamento.`
+      const levantamento = await responsaveisDoLevantamento(supabase, oportunidadeId, input.areas_analise);
+      responsaveis = levantamento.linhas;
+      celulares = levantamento.celulares;
+      avisos = levantamento.areasSemResponsavel.length
+        ? `*Atenção:* nenhum usuário cadastrado na área ${levantamento.areasSemResponsavel.join(", ")}. Defina no cadastro de usuários quem faz o levantamento.`
         : "";
     }
 
     const message = await buildWhatsappMessage(
       supabase,
       newLeadWhatsappTemplateKey(input),
-      buildDueWhatsappValues(input, avisos, { link: buildLeadDetailUrl(oportunidadeId) }),
+      buildDueWhatsappValues(input, avisos, { link: buildLeadDetailUrl(oportunidadeId), responsaveis }),
     );
 
     if (message) {
       await connector.sendText({
         destination: whatsappConfig.destination,
         text: message,
+        mentioned: mencionadosNoTexto(message, celulares),
       });
     }
     return null;

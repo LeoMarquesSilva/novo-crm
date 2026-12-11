@@ -80,13 +80,15 @@ describe("novo lead sem e com DUE", () => {
   it("novo_lead tem os campos do novo_lead_due, menos o bloco da DUE", () => {
     const names = (key: "novo_lead" | "novo_lead_due") =>
       WHATSAPP_TEMPLATE_DEFS[key].placeholders.map((p) => p.name);
-    expect(names("novo_lead")).toEqual(names("novo_lead_due").filter((n) => n !== "prazo_due" && n !== "avisos"));
+    expect(names("novo_lead")).toEqual(
+      names("novo_lead_due").filter((n) => n !== "prazo_due" && n !== "avisos" && n !== "responsaveis"),
+    );
   });
 
   it("novo_lead_due continua com o título e o bloco da DUE", () => {
     const body = WHATSAPP_TEMPLATE_DEFS.novo_lead_due.defaultBody;
     expect(body.split("\n")[0]).toBe("*NOVO LEAD · DUE DILIGENCE*");
-    expect(body).toContain("*Due diligence*\n- *Prazo de entrega:* {{prazo_due}}\n- *Áreas de análise:* {{areas}}");
+    expect(body).toContain("*Due diligence*\n- *Prazo de entrega:* {{prazo_due}}\n\n*Levantamento por área*\n{{responsaveis}}");
     expect(body).toContain("> {{avisos}}");
   });
 

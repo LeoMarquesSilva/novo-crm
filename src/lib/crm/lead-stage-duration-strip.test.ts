@@ -55,7 +55,7 @@ describe("buildLeadStageDurationItems", () => {
       ]),
     );
 
-    expect(items).toHaveLength(11);
+    expect(items).toHaveLength(10);
     expect(items[0]).toMatchObject({
       stage: "levantamento_dados",
       durationLabel: "1 dia e 2 h",
@@ -130,9 +130,7 @@ describe("getNextLeadStage", () => {
     expect(getNextLeadStage("cadastro_lead", true)).toBe(
       "levantamento_dados",
     );
-    expect(getNextLeadStage("revisao", true)).toBe(
-      "due_diligence_finalizada",
-    );
+    expect(getNextLeadStage("revisao", true)).toBe("reuniao");
   });
 
   it("pula as etapas de Due quando a negociação não possui Due diligence", () => {

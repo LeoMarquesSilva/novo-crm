@@ -59,6 +59,20 @@ describe("revisão: início do ciclo", () => {
     );
   });
 
+  it("revisor com celular é marcado no grupo; sem celular vai o nome", () => {
+    const values = buildRevisaoInicioValues({
+      cliente: "ACME",
+      ciclo: 1,
+      prazoIso: null,
+      revisores: [
+        { area: "Cível", responsavel: "Giancarlo Zotini", celular: "5519999990001" },
+        { area: "Trabalhista", responsavel: "Daniel", celular: null },
+      ],
+      link: LINK,
+    });
+    expect(values.areas).toBe("• Cível: @5519999990001\n• Trabalhista: Daniel");
+  });
+
   it("sem área faltando, sem alerta; link relativo some", () => {
     const text = render(
       "due_revisao_inicio",
